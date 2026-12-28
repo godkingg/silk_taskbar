@@ -3,6 +3,40 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Silk Taskbar: what they will notice, in plain words.
 
+## 0.6.3
+
+### New
+
+- Choose which wireless devices are on the bar: the eye in the battery panel hides one, and Settings → Bar has a switch for each.
+- Speakers have their own picture. Silk Taskbar knows many by their name; for the others, a click in the battery panel says
+  whether it is a speaker or headphones.
+
+### Better
+
+- The calendar opens where the clock is. If you have moved the clock to the right end of the bar, that is where it opens.
+- Dragging islands and apps is smoother: they stay where the pointer took them, the others give way sooner, and the glass
+  behind the bar keeps still.
+
+- The highlight behind an app icon now grows together with the icon under the pointer, instead of staying small behind it.
+  The light of a click does the same.
+- The plate of glass behind the bar slides in and out with the bar, and widens the way the islands on it do.
+- With the button for the desktop in its corner, the plate ends where the row of islands ends.
+- The levels of wireless devices are read less often while the bar is hidden or a game runs, and not at all without the
+  battery island. The bar is no longer painted again when no level has changed.
+
+### Fixed
+
+- The weeks of a whole month no longer lie on top of each other on smaller screens. The rest of the panel makes room instead.
+- The introduction is shown once. It came back at every start when it had been left by opening something else.
+- The glass behind the bar no longer flashes when Start is opened and closed quickly.
+- With a bar that hides by itself, the plate could appear without the islands: behind the pill when it had news, or while
+  the settings were open. It also came back after it had been switched off.
+- The battery island no longer goes empty for a moment, and the time to full no longer starts over, when BatteryHub is just
+  writing its file.
+- A BatteryHub that ends right after its start is tried again once a minute, not every three seconds.
+- Installing over an older version works while BatteryHub is running, and removing Silk Taskbar removes BatteryHub with it.
+- Leaving the right end of the bar and coming back at once waits the full moment again before it shows the desktop.
+
 ## 0.6.2
 
 ### New

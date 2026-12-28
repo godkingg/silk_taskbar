@@ -442,7 +442,7 @@ impl App {
         let (at, calm) = (self.pointer(), self.motion.flight().is_zero());
         let Some(t) = self.taking.as_mut().filter(|t| t.at != at) else { return };
         let secs = t.when.elapsed().as_secs_f32().max(0.001);
-        // Silk Taskbared over some 50 ms, because single steps of a mouse say little.
+        // Smoothed over some 50 ms, because single steps of a mouse say little.
         t.speed += ((at.0 - t.at.0) as f32 / secs - t.speed) * (secs / 0.05).min(1.0);
         let lean = if calm { 0.0 } else { (t.speed * -0.006).clamp(-10.0, 10.0) };
         // Small differences are not worth a new start of the spring.

@@ -67,6 +67,28 @@ fn stop(file: &Path) -> Done {
     Err(wrong(tr("Silk Taskbar is still running")))
 }
 
+/// The battery reader and its helper, which live beside Silk Taskbar.
+const READER: [&str; 2] = ["BatteryHub.exe", "headsetcontrol.exe"];
+
+fn in_use(file: &Path) -> bool {
+    file.exists() && std::fs::OpenOptions::new().write(true).open(file).is_err()
+}
+/// Ask the installed reader to leave. It goes on when Silk Taskbar ends, and Windows neither replaces nor
+/// deletes a program that runs. One that runs from somewhere else is left alone.
+fn stop_reader() {
+    let file = home().join(READER[0]);
+    if !in_use(&file) {
+        return;
+    }
+    let _ = Command::new(&file).arg("--quit").creation_flags(CREATE_NO_WINDOW.0).spawn();
+    for _ in 0..30 {
+        if !READER.iter().any(|n| in_use(&home().join(n))) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
 pub fn install() -> Done {
     // Shortcuts are written by a COM object.
@@ -78,10 +100,12 @@ pub fn install() -> Done {
         std::fs::copy(&from, &to).map_err(wrong)?;
         // The battery reader runs beside Silk Taskbar; keep it with the installed copy too.
         if let Some(dir) = from.parent() {
-            for name in ["BatteryHub.exe", "headsetcontrol.exe"] {
-                let src = dir.join(name);
-                if src.is_file() {
-                    std::fs::copy(&src, home().join(name)).map_err(wrong)?;
+            stop_reader();
+            for name in READER {
+                let (src, dst) = (dir.join(name), home().join(name));
+                // An older reader that does not let go still works, and is no reason to stop here.
+                if src.is_file() && std::fs::copy(&src, &dst).is_err() && !dst.is_file() {
+                    return Err(wrong(tr("That did not work")));
                 }
             }
         }
@@ -133,6 +157,7 @@ pub fn uninstall() -> Done {
     call(Call::Quit);
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
+    stop_reader();
     if claude_undo().is_ok() {
         // Both were only there to give the status line back.
         for f in [earlier_line(), before_us(&claude_settings())] {
@@ -153,11 +178,12 @@ pub fn uninstall() -> Done {
     ask(tr("Silk Taskbar has been removed."), MB_OK | MB_ICONINFORMATION);
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
-        // this one file, and its folder if nothing else is in it.
-        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"", to.display(), home().display());
+        // our files, and their folder if nothing else is in it.
+        let files = READER.iter().map(|n| home().join(n)).chain([to]).map(|f| format!("\"{}\"", f.display())).collect::<Vec<_>>().join(" ");
+        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q {files} & rmdir \"{}\"", home().display());
         Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map_err(wrong)?;
     } else {
-        for name in ["BatteryHub.exe", "headsetcontrol.exe"] {
+        for name in READER {
             let _ = std::fs::remove_file(home().join(name));
         }
         let _ = std::fs::remove_file(&to);

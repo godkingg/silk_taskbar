@@ -217,9 +217,18 @@ pub struct Bar {
     pub battery_file: String,
     /// The program that reads those levels. Empty: `BatteryHub.exe` next to Silk Taskbar, if it is there.
     pub battery_app: String,
+    /// Wireless devices that are not on the bar, and what the user says some of them are.
+    pub hidden_devices: Vec<String>,
+    pub device_kinds: BTreeMap<String, String>,
 }
 
 impl Bar {
+    pub fn hide_device(&mut self, id: &str, hide: bool) {
+        self.hidden_devices.retain(|d| d != id);
+        if hide {
+            self.hidden_devices.push(id.into());
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -371,6 +380,8 @@ impl Default for Bar {
             desktop_corner: true,
             battery_file: String::new(),
             battery_app: String::new(),
+            hidden_devices: vec![],
+            device_kinds: BTreeMap::new(),
         }
     }
 }
@@ -566,6 +577,18 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn choices_about_wireless_devices_are_kept() {
+        let mut c = Config::default();
+        c.bar.hide_device("bt:1", true);
+        c.bar.hide_device("bt:1", true);
+        c.bar.device_kinds.insert("bt:2".into(), "speaker".into());
+        let again = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(again.bar.hidden_devices, ["bt:1"]);
+        assert_eq!(again, c);
+        c.bar.hide_device("bt:1", false);
+        assert!(c.bar.hidden_devices.is_empty());
     }
     #[test]
     fn values_are_clamped() {

@@ -11,7 +11,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, make_way, move_item};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -36,9 +36,10 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
-    /// An app being moved along the bar.
-    App(String, isize),
-    Island(Island),
+    /// An app being moved along the bar, and how far from its middle the pointer has it.
+    App(String, isize, f32),
+    /// The same with an island, from its left edge.
+    Island(Island, f32),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -90,7 +91,10 @@ impl App {
     }
     /// The pointer left the corner: the next stay there shows or hides the desktop again.
     pub fn leave_corner(&mut self) {
-        self.corner = None;
+        if self.corner.take().is_some() {
+            // Coming back soon starts the wait anew.
+            self.cancel(Tick::Corner);
+        }
         self.corner_done = false;
     }
 
@@ -155,19 +159,20 @@ impl App {
                 }
                 match (slot, drag.clone()) {
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
-                        let place = *place;
+                        let (place, px) = (*place, *px);
+                        let middle = self.screens[n].spot(Slot::Bar(Island::Apps), place).map_or(px, |(_, r)| r.cx());
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
-                        self.grab = Grab::App(key, h);
+                        self.grab = Grab::App(key, h, px - middle);
                         self.drag_app(n, x);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
-                        let place = *place;
+                        let (place, px) = (*place, *px);
                         self.hide_tip();
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
-                        self.grab = Grab::Island(i);
+                        self.grab = Grab::Island(i, px - self.screens[n].island(i).map_or(px, |r| r.x));
                         self.drag_island(n, i, x);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
@@ -195,9 +200,9 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
-            Grab::Island(i) => {
-                let i = *i;
-                self.drag_island(n, i, x);
+            Grab::Island(i, grip) => {
+                let (i, left) = (*i, x - *grip);
+                self.drag_island(n, i, left);
             }
             Grab::Window => {}
         }
@@ -510,7 +515,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(id, ..) => self.drop_app(n, &id),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -538,7 +543,7 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(id, win, _) => {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
                 }
@@ -601,8 +606,9 @@ impl App {
     }
 
     fn drag_app(&mut self, n: usize, x: f32) {
-        let Grab::App(id, _) = &self.grab else { return };
-        let id = id.clone();
+        let Grab::App(id, _, grip) = &self.grab else { return };
+        // It stays where the pointer took it instead of jumping under it.
+        let (id, x) = (id.clone(), x - *grip);
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
             s.page.held = Some(id.clone());
@@ -617,7 +623,7 @@ impl App {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
                 move_item(&mut self.st.order, a, b);
-                self.windows();
+                self.rearrange();
             }
         }
     }
@@ -629,11 +635,19 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
-    fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
-        self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+    fn drag_island(&mut self, n: usize, i: Island, left: f32) {
+        self.shown.held = Some((i, left));
+        self.dirty |= topic::PLACE;
+        // Where the others are, and where this one would be if it were let go now.
+        let mut row = self.screens[n].rest.clone();
+        let Some(from) = row.iter().position(|p| p.0 == i) else { return };
+        let to = make_way(&row.iter().map(|p| (p.1.x, p.1.w)).collect::<Vec<_>>(), from, left);
+        if to == from {
+            return;
+        }
+        move_item(&mut row, from, to);
+        // Islands without room on the screen are only in the settings, so it goes in front of a visible one.
+        let next = row.get(to + 1).map(|p| p.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

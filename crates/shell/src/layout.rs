@@ -76,12 +76,35 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
+/// The glass behind the whole row. The button for the desktop stands apart in its corner, and an empty
+/// sheet all the way to it would look like a mistake.
+pub fn plate(places: &[(Island, Rect)], ctx: Ctx) -> Option<Rect> {
+    const PAD: f32 = 7.0;
+    let row = |but: Option<Island>| {
+        places.iter().filter(move |p| Some(p.0) != but).map(|p| p.1).reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            rect(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
+        })
+    };
+    let corner = places.iter().find(|p| p.0 == Island::ShowDesktop && p.1.right() >= ctx.w - MARGIN - 1.0).map(|p| p.1);
+    let rest = row(Some(Island::ShowDesktop));
+    let apart = corner.zip(rest).is_some_and(|(c, r)| c.x - r.right() > PAD * 2.0);
+    let r = if apart { rest } else { row(None) }?;
+    Some(rect(r.x - PAD, r.y, r.w + PAD * 2.0, r.h))
+}
+
+fn popover_inset(st: &State) -> f32 {
+    MARGIN + bar::pill_height(st) + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
+}
+/// How high a floating panel can be.
+pub fn popover_room(st: &State, ctx: Ctx) -> f32 {
+    (ctx.h - popover_inset(st) - MARGIN).max(1.0)
+}
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = popover_inset(st);
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
-    let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
+    let h = size.1.min(popover_room(st, ctx));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
     rect(x, y, w, h)
@@ -111,6 +134,19 @@ pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
 mod tests {
     use super::*;
     use smooth_compose::Gfx;
+    #[test]
+    fn the_plate_ends_where_the_row_ends() {
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        assert_eq!(plate(&[], ctx), None);
+        let mut row = vec![(Island::Apps, rect(800.0, 1026.0, 300.0, 42.0)), (Island::Pill, rect(1106.0, 1022.0, 100.0, 50.0))];
+        let whole = rect(793.0, 1022.0, 420.0, 50.0);
+        assert_eq!(plate(&row, ctx), Some(whole));
+        // Alone in the corner of the screen it does not stretch the plate, as one of the row it does.
+        row.push((Island::ShowDesktop, rect(1920.0 - MARGIN - 30.0, 1026.0, 30.0, 42.0)));
+        assert_eq!(plate(&row, ctx), Some(whole));
+        row[2].1.x = 1212.0;
+        assert_eq!(plate(&row, ctx).map(|r| r.right()), Some(1249.0));
+    }
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, app_dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))

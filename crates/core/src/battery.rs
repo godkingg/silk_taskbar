@@ -45,6 +45,42 @@ impl Device {
     pub fn known(&self) -> bool {
         self.percent >= 0
     }
+    /// What the settings remember a device by.
+    pub fn id(&self) -> &str {
+        if self.key.is_empty() {
+            &self.name
+        } else {
+            &self.key
+        }
+    }
+    /// The kind to show. BatteryHub has no kind of its own for speakers and calls them headsets, so the name
+    /// has to tell them apart.
+    pub fn looks_like(&self) -> &str {
+        if matches!(self.kind.as_str(), "headset" | "other" | "") && is_speaker(&self.name) {
+            "speaker"
+        } else {
+            &self.kind
+        }
+    }
+    /// Whether it may be either: then the user can say which.
+    pub fn plays_sound(&self) -> bool {
+        matches!(self.looks_like(), "headset" | "speaker")
+    }
+}
+
+/// Whether a name is that of a loudspeaker.
+fn is_speaker(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
+    if has(&["headset", "headphone", "headphones", "earphones", "earbuds", "buds", "tai"]) {
+        return false;
+    }
+    // Of these makers it takes the model too, as they make headphones as well.
+    has(&["speaker", "speakers", "loudspeaker", "soundbar", "boombox", "partybox", "soundlink", "megaboom", "wonderboom", "homepod", "loa"])
+        || has(&["jbl"]) && has(&["flip", "charge", "clip", "go", "xtreme", "pulse"])
+        || has(&["marshall"]) && has(&["emberton", "stanmore", "acton", "woburn", "kilburn", "stockwell", "middleton", "willen", "tufton"])
+        || has(&["srs"])
 }
 
 /// One battery of a device that has several, such as the left earbud, the right one and the case.
@@ -92,11 +128,14 @@ pub fn history_path(status: &std::path::Path) -> PathBuf {
     status.with_file_name("battery_history.tsv")
 }
 
-/// The devices in `json`, in the order BatteryHub shows them. Anything unreadable gives an empty list.
-pub fn parse(json: &str) -> Vec<Device> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
-    let Some(list) = v.get("devices").and_then(|d| d.as_array()) else { return vec![] };
-    list.iter()
+/// The devices in `json`, in the order BatteryHub shows them. `None` when it cannot be read, for example
+/// because the file is just being written.
+pub fn parse(json: &str) -> Option<Vec<Device>> {
+    // Some editors and scripts put a mark in front.
+    let v = serde_json::from_str::<serde_json::Value>(json.trim_start_matches('\u{feff}')).ok()?;
+    let list = v.get("devices")?.as_array()?;
+    let devices = list
+        .iter()
         .map(|d| Device {
             key: text(d, "key"),
             name: text(d, "name"),
@@ -115,7 +154,8 @@ pub fn parse(json: &str) -> Vec<Device> {
             minutes_to_full: None,
         })
         .filter(|d| !d.name.is_empty())
-        .collect()
+        .collect();
+    Some(devices)
 }
 
 /// The readings BatteryHub records over time, in its tab-separated history file.
@@ -155,7 +195,7 @@ pub mod history {
     }
 
     fn unhex_key(encoded: &str) -> Option<String> {
-        if encoded.is_empty() || encoded.len() % 8 != 0 || encoded.len() > 256 * 8 {
+        if encoded.is_empty() || !encoded.len().is_multiple_of(8) || encoded.len() > 256 * 8 {
             return None;
         }
         let mut units = Vec::with_capacity(encoded.len() / 8);
@@ -327,7 +367,7 @@ mod tests {
 
     #[test]
     fn reads_the_devices_in_order() {
-        let list = parse(SAMPLE);
+        let list = parse(SAMPLE).unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].name.as_str(), list[0].percent, list[0].kind.as_str()), ("Aerox 3 Wireless", 64, "mouse"));
         assert_eq!((list[0].via.as_str(), list[0].reading_age), ("2.4 GHz", Some(12)));
@@ -336,7 +376,7 @@ mod tests {
     }
     #[test]
     fn reads_the_separate_batteries_of_one_device() {
-        let list = parse(SAMPLE);
+        let list = parse(SAMPLE).unwrap();
         assert_eq!(list[0].parts(), vec![]);
         let parts = list[1].parts();
         assert_eq!(parts.len(), 3);
@@ -347,22 +387,37 @@ mod tests {
         assert!(parse_part("L 200%").is_none());
     }
     #[test]
-    fn a_file_without_devices_is_empty() {
-        assert!(parse("{}").is_empty());
-        assert!(parse("not json").is_empty());
-        assert!(parse("").is_empty());
+    fn no_devices_is_not_the_same_as_an_unreadable_file() {
+        assert_eq!(parse(r#"{"devices": []}"#), Some(vec![]));
+        assert_eq!(parse("\u{feff}{\"devices\": []}"), Some(vec![]));
+        // Half of a file, as it is while somebody writes it.
+        assert_eq!(parse(&SAMPLE[..SAMPLE.len() / 2]), None);
+        for bad in ["{}", "not json", ""] {
+            assert_eq!(parse(bad), None);
+        }
     }
     #[test]
     fn a_level_that_is_unknown_stays_unknown() {
-        let list = parse(r#"{"devices": [{"name": "Mouse", "percent": -1}]}"#);
+        let list = parse(r#"{"devices": [{"name": "Mouse", "percent": -1}]}"#).unwrap();
         assert_eq!(list.len(), 1);
         assert!(!list[0].known());
         assert_eq!(list[0].shown(), 0);
         assert!(list[0].connected, "a device without the field counts as connected");
     }
     #[test]
+    fn speakers_are_told_from_headphones_by_name() {
+        let look = |name: &str, kind: &str| Device { name: name.into(), kind: kind.into(), ..Default::default() }.looks_like().to_string();
+        for n in ["JBL Flip 6", "JBL GO 3", "Loa Bluetooth", "SRS-XB13", "Marshall Emberton II", "Desk Speaker", "Bose SoundLink Mini"] {
+            assert_eq!(look(n, "headset"), "speaker", "{n}");
+        }
+        for n in ["WH-1000XM5", "JBL Tune 510BT", "Marshall Major IV", "Tai nghe Loa Loa", "Galaxy Buds2", "Google Headset", "Lost and Found"] {
+            assert_eq!(look(n, "headset"), "headset", "{n}");
+        }
+        assert_eq!(look("Speaker Mouse", "mouse"), "mouse");
+    }
+    #[test]
     fn a_device_without_a_name_is_left_out() {
-        assert!(parse(r#"{"devices": [{"key": "x", "percent": 50}]}"#).is_empty());
+        assert_eq!(parse(r#"{"devices": [{"key": "x", "percent": 50}]}"#), Some(vec![]));
     }
     #[test]
     fn reads_history_and_estimates_the_time_left() {

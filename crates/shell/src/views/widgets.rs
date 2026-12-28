@@ -9,6 +9,7 @@ use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::wins::Win;
+use std::rc::Rc;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
@@ -87,7 +88,10 @@ fn devices(ui: &mut Ui, mut a: Rect) {
         let r = a.cut_top(86.0).inset(0.0, 4.0);
         ui.card(r);
         let mut q = r.inset(12.0, 10.0);
-        let col = if d.low && !d.charging {
+        let hidden = st.device_hidden(d);
+        let col = if hidden {
+            c.faint
+        } else if d.low && !d.charging {
             c.bad
         } else if d.asleep || !d.connected {
             c.dim
@@ -97,14 +101,27 @@ fn devices(ui: &mut Ui, mut a: Rect) {
             c.text
         };
         let icon = q.cut_left(28.0);
-        ui.p.icon(device_glyph(&d.kind), icon.center(28.0, 22.0), 20.0, col);
+        ui.p.icon(device_glyph(st.device_kind(d)), icon.center(28.0, 22.0), 20.0, col);
         q.cut_left(8.0);
         let level = if d.known() { smooth_core::i18n::percent(d.shown()) } else { String::from("—") };
-        let w = ui.p.measure(&level, 16.0, 600) + 6.0;
+        let w = (ui.p.measure(&level, 16.0, 600) + 6.0).max(if d.plays_sound() { 60.0 } else { 28.0 });
         let right = q.cut_right(w);
+        let mut keys = rect(right.x, right.bottom() - 28.0, right.w, 28.0);
+        let id = d.id().to_string();
+        let (glyph, label) = if hidden { (g::HIDE, tr("Show on the bar")) } else { (g::EYE, tr("Hide from the bar")) };
+        let s = ui.icon_button(keys.cut_right(28.0), glyph, label, Act::Set(Rc::new(move |c| c.bar.hide_device(&id, !hidden))));
+        (s.role, s.detail) = (Role::Toggle(!hidden), d.name.clone());
+        if d.plays_sound() {
+            // BatteryHub cannot tell a speaker from headphones, so a click says what it is.
+            keys.cut_right(4.0);
+            let other = if st.device_kind(d) == "speaker" { "headset" } else { "speaker" };
+            let id = d.id().to_string();
+            let set = Act::Set(Rc::new(move |c| drop(c.bar.device_kinds.insert(id.clone(), other.into()))));
+            ui.icon_button(keys.cut_right(28.0), device_glyph(other), tr(device_kind_key(other)), set).detail = d.name.clone();
+        }
         ui.right(&level, rect(right.x, right.y, right.w, 20.0), 16.0, 600, col);
-        ui.text(&d.name, rect(q.x, q.y, q.w, 17.0), 13.0, 600, c.text);
-        let kind = tr(device_kind_key(&d.kind));
+        ui.text(&d.name, rect(q.x, q.y, q.w, 17.0), 13.0, 600, if hidden { c.faint } else { c.text });
+        let kind = tr(device_kind_key(st.device_kind(d)));
         let sub = if d.via.is_empty() { kind.to_string() } else { format!("{kind} · {}", d.via) };
         ui.text(&sub, rect(q.x, q.y + 18.0, q.w, 14.0), 11.5, 400, c.dim);
         let est = battery_estimate(d);

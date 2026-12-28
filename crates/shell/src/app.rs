@@ -367,6 +367,9 @@ impl App {
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
+            // Once is enough, however it ends: another panel may take its place, or the computer may be switched off.
+            a.set(|c| c.general.welcomed = true);
+            a.save();
         }
         Ok(a)
     }
@@ -495,6 +498,11 @@ impl App {
         crate::uia::publish(self);
     }
 
+    /// Whether the levels of wireless devices can be seen right now.
+    fn devices_on_show(&self) -> bool {
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        matches!(self.panel(), Some(What::Widget(Island::Battery))) || bar && self.st.cfg.bar.order.contains(&Island::Battery)
+    }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
@@ -505,8 +513,7 @@ impl App {
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         // The levels of wireless devices: only while one of them is on show.
-        let devices = widget == Some(Island::Battery) || bar && self.st.cfg.bar.order.contains(&Island::Battery);
-        if devices && !self.waiting(Tick::Battery) {
+        if self.devices_on_show() && !self.waiting(Tick::Battery) {
             self.after(Tick::Battery, 0);
         }
         if stats && !self.waiting(Tick::Stats) {
@@ -710,10 +717,13 @@ impl App {
                 let app = self.st.cfg.bar.battery_app.clone();
                 jobs::start_batteries(&app);
                 jobs::batteries(&self.link, &file);
-                // A small file, and the levels change slowly; once it is out of sight, rarely.
-                let on_bar = self.st.cfg.bar.order.contains(&Island::Battery);
-                let on_show = on_bar || matches!(self.panel(), Some(What::Widget(Island::Battery)));
-                self.after(Tick::Battery, if on_show { 3000 } else { 15000 });
+                // A small file, and the levels change slowly. While the bar is away or a game runs, rarely;
+                // without the island not at all, until `demand` asks for it again.
+                if self.devices_on_show() {
+                    self.after(Tick::Battery, 3000);
+                } else if self.st.cfg.bar.order.contains(&Island::Battery) {
+                    self.after(Tick::Battery, 15_000);
+                }
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1061,6 +1071,8 @@ impl App {
                 let mut seen = std::collections::HashSet::new();
                 for d in &mut v {
                     seen.insert(d.key.clone());
+                    // It is different at every look and shown nowhere: no reason to paint again.
+                    d.reading_age = None;
                     if d.charging {
                         let t = st.charges.entry(d.key.clone()).or_default();
                         let before = *t;
@@ -1514,6 +1526,15 @@ impl App {
         }
     }
 
+    /// The same windows in another order, without asking Windows for them again.
+    pub fn rearrange(&mut self) {
+        let st = &mut self.st;
+        let pairs: Vec<(isize, String)> = st.wins.iter().filter_map(|w| Some((w.hwnd, st.owner.get(&w.hwnd)?.clone()))).collect();
+        let pins = st.pins().to_vec();
+        st.tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        self.dirty |= topic::APPS;
+    }
+
     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
     pub fn look_around(&mut self) {
         let foreground = wins::foreground();
@@ -1721,6 +1742,9 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        if fresh {
+            self.st.home_at = Island::Pill;
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1755,6 +1779,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.st.home_at = Island::Pill;
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1831,9 +1856,6 @@ impl App {
         self.commit_field();
         self.set_field(None);
         self.forget_password();
-        if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
-            self.set(|c| c.general.welcomed = true);
-        }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
         self.focus = None;
         self.soft = false;

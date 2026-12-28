@@ -390,6 +390,8 @@ pub struct State {
     pub stats: os::stats::Stats,
     /// The battery levels of wireless devices, as BatteryHub reports them.
     pub devices: Vec<smooth_core::battery::Device>,
+    /// The island the home panel grows out of: the clock when it was opened there, otherwise the pill.
+    pub home_at: Island,
     /// What has been seen during each device's current charge, for the time to full.
     pub charges: HashMap<String, smooth_core::battery::ChargeTracker>,
     pub cpu: VecDeque<f32>,
@@ -445,6 +447,16 @@ pub struct State {
 }
 
 impl State {
+    /// What a wireless device is: what the user says, or what it seems to be.
+    pub fn device_kind<'a>(&'a self, d: &'a smooth_core::battery::Device) -> &'a str {
+        self.cfg.bar.device_kinds.get(d.id()).map_or(d.looks_like(), String::as_str)
+    }
+    pub fn device_hidden(&self, d: &smooth_core::battery::Device) -> bool {
+        self.cfg.bar.hidden_devices.iter().any(|h| h == d.id())
+    }
+    pub fn devices_on_bar(&self) -> impl Iterator<Item = &smooth_core::battery::Device> {
+        self.devices.iter().filter(|d| !self.device_hidden(d))
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
@@ -482,6 +494,7 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             devices: vec![],
+            home_at: Island::Pill,
             charges: smooth_core::store::load(&os::util::data_dir().join("battery_charge.json")),
             cpu: Default::default(),
             traffic: Default::default(),
