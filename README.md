@@ -1,9 +1,6 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Silk Taskbar</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/godkingg/silk_taskbar/releases/latest">Download</a> · <a href="CHANGELOG.md">What is new</a></p>
-
-![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Silk Taskbar takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
@@ -55,8 +52,6 @@ Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you w
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
 
-![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
-
 **Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
@@ -73,8 +68,6 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
 mode, colour picker, night light, and the icons other programs keep in the notification area.
-
-![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations.
@@ -223,7 +216,6 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 | [`crates/shell`](crates/shell) | the program |
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
-The film and the banner above are code too: see [`film`](film).
 
 ## Licence
 

@@ -7,7 +7,6 @@ import sys
 import urllib.request
 
 REPO = "https://github.com/godkingg/silk_taskbar"
-PICTURE = "https://raw.githubusercontent.com/godkingg/silk_taskbar/main/docs/images/dark.jpg"
 SIGNS = {"New": "✨", "Better": "💫", "Fixed": "🔧"}
 # More than this many points of one kind are a wall of text; the rest is behind a button.
 MOST = 8
@@ -40,7 +39,6 @@ def message(tag, notes):
     text = lambda t: {"type": 10, "content": t}
     line = {"type": 14, "divider": True, "spacing": 1}
     parts = [
-        {"type": 12, "items": [{"media": {"url": PICTURE}, "description": "The bar, the home panel, quick settings and Start"}]},
         text(f"# 🎉 Silk Taskbar {version}\nAlready using it? The pill offers the new version by itself."),
     ]
     room = 3300
