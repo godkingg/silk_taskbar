@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Silk Taskbar: what they will notice, in plain words.
 
+## 0.6.2
+
+### New
+
+- The release now includes a package, `SilkTaskbar-0.6.2-win-x64.zip`. It holds Silk Taskbar together with the portable
+  BatteryHub 1.1.5 files (`BatteryHub.exe` and `headsetcontrol.exe`) and BatteryHub's licence. Unzip it into one folder and the
+  battery island works without a separate BatteryHub install.
+- `--install` copies the bundled BatteryHub files with the program, so the battery island keeps working after install.
+- The single `silk-taskbar.exe` is still published for updates and for those who do not need the battery island.
+
 ## 0.6.1
 
 ### New

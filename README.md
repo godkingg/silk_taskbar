@@ -117,7 +117,9 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `silk-taskbar.exe` from the [latest release](https://github.com/godkingg/silk_taskbar/releases/latest). It is one file:
+Download the package `SilkTaskbar-<version>-win-x64.zip` from the [latest release](https://github.com/godkingg/silk_taskbar/releases/latest).
+It holds `silk-taskbar.exe`, the portable BatteryHub 1.1.5 files (`BatteryHub.exe` and `headsetcontrol.exe`) for the battery
+island, and BatteryHub's licence. Unzip it into one folder, then:
 
 ```
 silk-taskbar.exe --try        beside the Windows taskbar, no keys taken
@@ -125,16 +127,20 @@ silk-taskbar.exe              the real thing
 silk-taskbar.exe --install    copies it to your programs, with a shortcut
 ```
 
+You can also download only `silk-taskbar.exe` if you do not need the battery island. `--install` copies `BatteryHub.exe` and
+`headsetcontrol.exe` with the program when they are next to it.
+
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Silk Taskbar`; `config.toml` can be edited by hand. They are only deleted if you say so.
 
-The **battery island** needs [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest) 1.1.5 or newer. Silk Taskbar does not read the devices itself.
+The **battery island** works with the BatteryHub 1.1.5 files in the package, or with a separate
+[BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/releases/latest) 1.1.5 or newer. Silk Taskbar does not read the devices itself.
 BatteryHub writes `%LOCALAPPDATA%\WirelessBattery\status.json`; the island reads that file. Put `BatteryHub.exe` next to
-`silk-taskbar.exe`, or set the path under *Settings → Bar → Battery program*. Without BatteryHub the island shows nothing and
-reports no error.
+`silk-taskbar.exe` (the package already does), or set the path under *Settings → Bar → Battery program*. Without BatteryHub
+the island shows nothing and reports no error.
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
