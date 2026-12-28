@@ -75,6 +75,7 @@ jobs:
       - run: sha256sum --check --strict SHA256SUMS.txt
         working-directory: out
       - name: Attest build provenance
+        if: ${{ !github.event.repository.private }}
         uses: actions/attest@v4
         with:
           subject-path: out/silk-taskbar.exe
