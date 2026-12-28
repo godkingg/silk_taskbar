@@ -370,11 +370,7 @@ pub fn batteries(link: &Link, file: &str) {
     };
     let link = link.clone();
     thread("batteries", move || {
-        let mut list = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| smooth_core::battery::parse(&t))
-            .unwrap_or_default();
+        let mut list = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| smooth_core::battery::parse(&t)).unwrap_or_default();
         if !list.is_empty() {
             if let Some(history_file) = path.as_ref().map(|p| smooth_core::battery::history_path(p)) {
                 if let Ok(text) = std::fs::read_to_string(history_file) {

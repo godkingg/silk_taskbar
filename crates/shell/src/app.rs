@@ -1808,13 +1808,9 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [
-                    (Field::Name, &c.general.name),
-                    (Field::Font, &c.look.font),
-                    (Field::Github, &c.feeds.github),
-                    (Field::BatteryFile, &c.bar.battery_file),
-                    (Field::BatteryApp, &c.bar.battery_app),
-                ] {
+                for (f, t) in
+                    [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::BatteryFile, &c.bar.battery_file), (Field::BatteryApp, &c.bar.battery_app)]
+                {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();

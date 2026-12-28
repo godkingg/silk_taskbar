@@ -137,14 +137,10 @@ pub mod history {
         let mut out: History = HashMap::new();
         for row in text.lines() {
             let mut fields = row.trim_end_matches('\r').split('\t');
-            let (Some(ts), Some(key), Some(pct), Some(charge), None) =
-                (fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
-            else {
+            let (Some(ts), Some(key), Some(pct), Some(charge), None) = (fields.next(), fields.next(), fields.next(), fields.next(), fields.next()) else {
                 continue;
             };
-            let (Ok(timestamp), Some(key), Ok(percent), Ok(charging)) =
-                (ts.parse::<i64>(), unhex_key(key), pct.parse::<i32>(), charge.parse::<u8>())
-            else {
+            let (Ok(timestamp), Some(key), Ok(percent), Ok(charging)) = (ts.parse::<i64>(), unhex_key(key), pct.parse::<i32>(), charge.parse::<u8>()) else {
                 continue;
             };
             if charging > 1 || !(0..=100).contains(&percent) {
@@ -198,13 +194,7 @@ pub mod history {
             let current = points[start];
             let gap = current.timestamp - previous.timestamp;
             let difference = current.percent - previous.percent;
-            if previous.charging
-                || current.charging
-                || gap <= 0
-                || gap > 4 * 3600
-                || difference > 1
-                || difference < -25
-            {
+            if previous.charging || current.charging || gap <= 0 || gap > 4 * 3600 || !(-25..=1).contains(&difference) {
                 break;
             }
             start -= 1;
@@ -347,10 +337,7 @@ mod tests {
     #[test]
     fn reads_the_separate_batteries_of_one_device() {
         let list = parse(SAMPLE);
-        assert_eq!(
-            list[0].parts(),
-            vec![]
-        );
+        assert_eq!(list[0].parts(), vec![]);
         let parts = list[1].parts();
         assert_eq!(parts.len(), 3);
         assert_eq!((parts[0].label.as_str(), parts[0].percent), ("L", 20));
@@ -399,10 +386,7 @@ mod tests {
     #[test]
     fn a_rough_estimate_needs_less_history() {
         let now = 1_800_000_000i64;
-        let samples = [
-            history::Sample { timestamp: now - 3600, percent: 51, charging: false },
-            history::Sample { timestamp: now, percent: 49, charging: false },
-        ];
+        let samples = [history::Sample { timestamp: now - 3600, percent: 51, charging: false }, history::Sample { timestamp: now, percent: 49, charging: false }];
         assert!(history::estimate_runtime(&samples, now).is_none());
         let rough = history::rough_runtime(&samples, now).expect("rough");
         assert!((rough - 24.5).abs() < 0.5);

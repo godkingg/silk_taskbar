@@ -52,7 +52,11 @@ fn approx_minutes(mins: i32) -> String {
     } else {
         let h = mins / 60;
         let m = (mins % 60 + 5) / 10 * 10;
-        if m == 60 { (h + 1) * 60 } else { h * 60 + m }
+        if m == 60 {
+            (h + 1) * 60
+        } else {
+            h * 60 + m
+        }
     };
     format!("~{}", span(rounded as i64 * 60))
 }

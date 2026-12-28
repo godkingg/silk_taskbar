@@ -217,7 +217,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto, tr("Like Task Manager") => Theme::Apps));
+            l.pick(
+                tr("Theme"),
+                "",
+                picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto, tr("Like Task Manager") => Theme::Apps),
+            );
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
