@@ -130,10 +130,9 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Battery => st
-            .devices
-            .iter()
+            .devices_on_bar()
             .map(|d| {
-                let mut s = format!("{}: {}", tr(device_kind_key(&d.kind)), d.name);
+                let mut s = format!("{}: {}", tr(device_kind_key(st.device_kind(d))), d.name);
                 if d.known() {
                     s.push_str(&format!(", {}", smooth_core::i18n::percent(d.shown())));
                 }
@@ -469,12 +468,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::Battery => {
-            if st.devices.is_empty() {
+            if st.devices_on_bar().next().is_none() {
                 f.icon(g::BATTERY[0], 16.0, c.dim);
                 f.gap(7.0);
                 f.text(tr("Battery"), 12.5, 400, c.dim);
             }
-            for (k, d) in st.devices.iter().enumerate() {
+            for (k, d) in st.devices_on_bar().enumerate() {
                 if k > 0 {
                     f.gap(9.0);
                 }
@@ -487,7 +486,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 } else {
                     c.text
                 };
-                f.icon(device_glyph(&d.kind), 16.0, col);
+                f.icon(device_glyph(st.device_kind(d)), 16.0, col);
                 f.gap(4.0);
                 if d.known() {
                     f.sized(&smooth_core::i18n::percent(d.shown()), "88%", 12.5, 400, c.dim);

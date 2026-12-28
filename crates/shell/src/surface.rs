@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Ride, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -42,6 +42,8 @@ fn tile(k: f32) -> f32 {
 }
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
+/// How far from the pointer icons still grow.
+const REACH: f32 = 92.0;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -222,6 +224,13 @@ struct Live {
     dot: Option<Frame>,
 }
 
+/// The highlight under the pointer.
+struct Hover {
+    frame: Frame,
+    /// Set where icons grow: the highlight grows with them. It is not clipped then, as they are not.
+    ride: Option<Ride>,
+}
+
 /// What can happen to a picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Poke {
@@ -243,7 +252,7 @@ pub struct Page {
     chrome: Layer,
     size: Rect,
     body: Option<Body>,
-    hover: Option<Frame>,
+    hover: Option<Hover>,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
@@ -310,8 +319,12 @@ impl Page {
             glass.pin(&self.root, p.w, p.h)?;
             glass.pin(&self.above, p.w, p.h)?;
             // These are as large as the page.
-            for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
+            for f in [self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
+            }
+            if let Some(h) = self.hover.take() {
+                let host = if h.ride.is_some() { &self.above } else { &self.root };
+                host.Children()?.Remove(&h.frame.visual)?;
             }
         }
         let mut out = Out::default();
@@ -460,7 +473,11 @@ impl Page {
                 Drawn::Dot(col) => {
                     if live.dot.is_none() {
                         let f = Frame::new(cx.gfx, (self.size.w * 4.0, self.size.h * 2.0), 0.0, *col)?;
-                        kids.InsertAtBottom(&f.visual)?;
+                        // Above the highlight, if that is on this layer.
+                        match self.hover.as_ref().filter(|h| h.ride.is_some()) {
+                            Some(h) => kids.InsertAbove(&f.visual, &h.frame.visual)?,
+                            None => kids.InsertAtBottom(&f.visual)?,
+                        }
                         live.dot = Some(f);
                     }
                     let d = live.dot.as_ref().unwrap();
@@ -497,7 +514,7 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            cx.lens.attach(&holder.cast()?, REACH * k, GROWTH)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -544,6 +561,12 @@ impl Page {
             0.0
         }
     }
+    /// The point a place grows from together with its picture, in pixels of the page; `None` if it stays as it is.
+    fn grows_from(&self, cx: &Cx, s: &Spot) -> Option<(f32, f32)> {
+        let l = self.sprites.get(s.pic.as_ref()?).filter(|l| l.sprite.magnify)?;
+        let r = px(l.sprite.r, cx.scale);
+        Some((r.cx(), r.y + self.ground(cx, r.h)))
+    }
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
@@ -587,7 +610,7 @@ impl Page {
     pub fn press(&mut self, cx: &Cx, p: Place, at: Option<(f32, f32)>) -> Result<()> {
         let k = cx.scale;
         let frame = match p {
-            Place::Chrome(_) => self.hover.as_ref(),
+            Place::Chrome(_) => self.hover.as_ref().map(|h| &h.frame),
             Place::Body(_) => self.body.as_ref().map(|b| &b.hover),
         };
         if let Some(f) = frame {
@@ -598,6 +621,19 @@ impl Page {
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
         let light = c.alpha((c.a * 3.2).min(0.5));
+        if let (Place::Chrome(_), Some(h)) = (p, self.hover.as_ref().filter(|h| h.ride.is_some())) {
+            // The light stays inside the highlight, which may have grown.
+            let from = self.spot(p).and_then(|s| self.grows_from(cx, s));
+            let r = px(r, k);
+            let v = play::bloom(cx.gfx, r, q * k, (x * k, y * k), light, time)?;
+            if let Some((_, y)) = from {
+                v.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: y - r.y, Z: 0.0 })?;
+                cx.lens.attach(&v.cast()?, REACH * k, GROWTH)?;
+            }
+            self.above.Children()?.InsertAbove(&v, &h.frame.visual)?;
+            self.gone.push((self.above.clone(), v.cast()?, Instant::now() + time));
+            return Ok(());
+        }
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match (p, &self.body) {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),
@@ -681,13 +717,25 @@ impl Page {
         match glow {
             Some((Place::Chrome(_), r, q)) => {
                 if self.hover.is_none() {
-                    let f = Frame::new(cx.gfx, (self.size.w, self.size.h), 0.0, cx.st.pal.glow)?;
-                    self.root.Children()?.InsertAbove(&f.visual, &self.chrome.visual)?;
-                    self.hover = Some(f);
+                    let frame = Frame::new(cx.gfx, (self.size.w, self.size.h), 0.0, cx.st.pal.glow)?;
+                    let grows = cx.st.cfg.bar.magnify && !cx.motion.reduced && self.sprites.values().any(|l| l.sprite.magnify);
+                    let ride = if grows {
+                        // Icons reach over the edge of the glass, and so does what lies behind them.
+                        self.above.Children()?.InsertAtBottom(&frame.visual)?;
+                        Some(cx.lens.ride(&frame.visual.cast()?, REACH * k, GROWTH)?)
+                    } else {
+                        self.root.Children()?.InsertAbove(&frame.visual, &self.chrome.visual)?;
+                        None
+                    };
+                    self.hover = Some(Hover { frame, ride });
                 }
-                let f = self.hover.as_ref().unwrap();
+                let h = self.hover.as_ref().unwrap();
                 let r = px(r, k);
-                f.go(r, q * k, near(f, r), time)?;
+                let on = near(&h.frame, r);
+                if let Some(ride) = &h.ride {
+                    ride.go(p.and_then(|p| self.spot(p)).and_then(|s| self.grows_from(cx, s)), on)?;
+                }
+                h.frame.go(r, q * k, on, time)?;
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
@@ -699,8 +747,8 @@ impl Page {
             }
             None => {}
         }
-        if let Some(f) = self.hover.as_ref().filter(|_| !done[0]) {
-            f.hide(time)?;
+        if let Some(h) = self.hover.as_ref().filter(|_| !done[0]) {
+            h.frame.hide(time)?;
         }
         if let Some(b) = self.body.as_ref().filter(|_| !done[1]) {
             b.hover.hide(time)?;

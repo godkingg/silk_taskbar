@@ -43,6 +43,8 @@ pub mod topic {
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const BATTERY: u32 = 1 << 25;
+    /// Something has moved, and nothing has to be painted again for it.
+    pub const PLACE: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 

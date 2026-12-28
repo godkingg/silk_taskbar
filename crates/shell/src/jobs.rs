@@ -346,6 +346,9 @@ fn battery_running() -> bool {
 pub fn start_batteries(app: &str) {
     use std::os::windows::process::CommandExt;
     static CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+    static TRIED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    /// One that ends right away must not be started again and again.
+    const PAUSE: Duration = Duration::from_secs(60);
     const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW
     let path = match app.trim() {
         "" => std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("BatteryHub.exe"))),
@@ -356,6 +359,11 @@ pub fn start_batteries(app: &str) {
     if child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) || battery_running() {
         return;
     }
+    let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
+    if tried.is_some_and(|t| t.elapsed() < PAUSE) {
+        return;
+    }
+    *tried = Some(std::time::Instant::now());
     if let Ok(c) = std::process::Command::new(path).creation_flags(NO_WINDOW).spawn() {
         *child = Some(c);
     }
@@ -370,7 +378,15 @@ pub fn batteries(link: &Link, file: &str) {
     };
     let link = link.clone();
     thread("batteries", move || {
-        let mut list = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| smooth_core::battery::parse(&t)).unwrap_or_default();
+        let mut list = match path.as_ref().map(std::fs::read_to_string) {
+            // Caught in the middle of being written: what is known stays until the next look.
+            Some(Ok(t)) => match smooth_core::battery::parse(&t) {
+                Some(list) => list,
+                None => return,
+            },
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return,
+            _ => vec![],
+        };
         if !list.is_empty() {
             if let Some(history_file) = path.as_ref().map(|p| smooth_core::battery::history_path(p)) {
                 if let Ok(text) = std::fs::read_to_string(history_file) {

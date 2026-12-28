@@ -276,6 +276,10 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             if cfg.bar.order.contains(&Island::Battery) {
+                for d in &st.devices {
+                    let (id, hidden) = (d.id().to_string(), st.device_hidden(d));
+                    l.switch(&d.name, tr("Show on the bar"), !hidden, Act::Set(Rc::new(move |c| c.bar.hide_device(&id, !hidden))));
+                }
                 l.field(tr("Battery file"), tr("Empty for the file BatteryHub writes"), Field::BatteryFile, tr("Default file"));
                 l.field(tr("Battery program"), tr("Empty to look beside Silk Taskbar"), Field::BatteryApp, tr("Next to Silk Taskbar"));
             }

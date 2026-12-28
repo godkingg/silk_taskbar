@@ -76,6 +76,93 @@ pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
     i
 }
 
+/// Where a dragged piece of a row belongs. `row` holds the left edge and the width of each at rest, `at` says
+/// which one is dragged and `left` where its left edge is now. A neighbour gives way as soon as the edge that
+/// goes ahead passes its centre, wherever on the piece the pointer is.
+pub fn make_way(row: &[(f32, f32)], at: usize, left: f32) -> usize {
+    let centre = |i: usize| row[i].0 + row[i].1 / 2.0;
+    let mut i = at;
+    if left > row[at].0 {
+        while i + 1 < row.len() && left + row[at].1 > centre(i + 1) {
+            i += 1;
+        }
+    } else {
+        while i > 0 && left < centre(i - 1) {
+            i -= 1;
+        }
+    }
+    i
+}
+
+/// What the home panel is made of, and how much of it fits on the screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Home {
+    pub media: bool,
+    pub timer: bool,
+    /// Height of the list under the tabs; 0 without tabs.
+    pub list: f32,
+    /// Rows of the calendar; 0 without one.
+    pub weeks: usize,
+    /// Height of such a row.
+    pub week: f32,
+    /// Lines for the plans of the day.
+    pub agenda: usize,
+}
+impl Home {
+    pub const LIST: f32 = 186.0;
+    pub const WEEK: f32 = 40.0;
+    const LIST_LEAST: f32 = 82.0;
+    const WEEK_LEAST: f32 = 22.0;
+    pub fn height(&self) -> f32 {
+        let mut y = 80.0;
+        if self.media {
+            y += 126.0;
+        }
+        if self.timer {
+            y += 62.0;
+        }
+        if self.list > 0.0 {
+            y += 56.0 + self.list;
+        }
+        if self.weeks > 0 {
+            y += 126.0 + self.weeks as f32 * self.week + self.agenda as f32 * 40.0;
+        }
+        y
+    }
+    /// The same panel in no more than `room`. The calendar is what was asked for when a whole month is open, so
+    /// the rest makes room for it: first the list gets shorter, then the plans, then whole parts leave. The rows
+    /// of the month only get closer when all of that is not enough.
+    pub fn fit(mut self, room: f32) -> Home {
+        let all = self;
+        let over = |h: &Home| h.height() - room;
+        if self.list > 0.0 && over(&self) > 0.0 {
+            self.list = (self.list - over(&self)).max(Self::LIST_LEAST.min(self.list));
+        }
+        if self.weeks == 0 {
+            return self;
+        }
+        for part in 0..4 {
+            if over(&self) <= 0.0 {
+                break;
+            }
+            match part {
+                0 => self.agenda = self.agenda.min(1),
+                1 => self.list = 0.0,
+                2 => self.timer = false,
+                _ => self.media = false,
+            }
+        }
+        // What left may have made more room than was needed.
+        while self.agenda < all.agenda && over(&Home { agenda: self.agenda + 1, ..self }) <= 0.0 {
+            self.agenda += 1;
+        }
+        if over(&self) > 0.0 {
+            self.week = (self.week - over(&self) / self.weeks as f32).max(Self::WEEK_LEAST);
+        }
+        self
+    }
+}
+
 pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     if from != to && from < v.len() && to < v.len() {
         let x = v.remove(from);
@@ -161,6 +248,41 @@ mod tests {
         assert_eq!(fit_apps(5, 40.0, 10.0, 210.0), 5);
         assert_eq!(fit_apps(6, 40.0, 10.0, 210.0), 4);
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
+    }
+    #[test]
+    fn islands_give_way_to_the_edge_that_goes_ahead() {
+        // A wide one between two small ones, at rest.
+        let row = [(100.0, 80.0), (188.0, 400.0), (596.0, 80.0)];
+        assert_eq!(make_way(&row, 1, 188.0), 1);
+        assert_eq!((make_way(&row, 1, 235.0), make_way(&row, 1, 237.0)), (1, 2));
+        assert_eq!((make_way(&row, 1, 141.0), make_way(&row, 1, 139.0)), (1, 0));
+        // Once they have changed places it does not go back and forth.
+        let after = [(100.0, 80.0), (188.0, 80.0), (276.0, 400.0)];
+        assert_eq!(make_way(&after, 2, 237.0), 2);
+        assert_eq!((make_way(&row, 0, 5000.0), make_way(&row, 2, -5000.0)), (2, 0));
+    }
+    #[test]
+    fn a_whole_month_fits_on_every_screen() {
+        let all = Home { media: true, timer: true, list: Home::LIST, weeks: 5, week: Home::WEEK, agenda: 1 };
+        // 1080 lines at 150 %: too high for everything, which used to push the last weeks into each other.
+        assert!(all.height() > 696.0);
+        let h = all.fit(696.0);
+        assert!(h.height() <= 696.0 && h.week == Home::WEEK, "{h:?}");
+        assert_eq!(all.fit(2000.0), all);
+        // One week needs no more than a shorter list.
+        let week = Home { weeks: 1, ..all };
+        let h = week.fit(696.0);
+        assert!(h.media && h.timer && h.list > 150.0 && h.height() <= 696.0, "{h:?}");
+        for weeks in 4..=6 {
+            for agenda in 1..=4 {
+                for room in [380.0, 415.0, 488.0, 516.0, 600.0, 696.0, 840.0, 1056.0] {
+                    let h = Home { weeks, agenda, ..all }.fit(room);
+                    assert!(h.height() <= room + 0.01 && h.week >= 22.0 && h.agenda >= 1, "{room}: {h:?}");
+                }
+            }
+        }
+        // A long day comes back once something else has left.
+        assert!(Home { agenda: 3, ..all }.fit(700.0).agenda > 1);
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

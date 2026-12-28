@@ -118,6 +118,26 @@ impl Frame {
     }
 }
 
+/// Keeps a highlight on the picture it belongs to while the lens makes that one larger.
+pub struct Ride {
+    props: CompositionPropertySet,
+    at: Cell<Option<(f32, f32)>>,
+}
+impl Ride {
+    /// `at`: the point the picture grows from, or `None` for a place that does not grow. The spring has to be
+    /// the one that moves the highlight, so that both arrive together.
+    pub fn go(&self, at: Option<(f32, f32)>, on: Option<Spring>) -> Result<()> {
+        if self.at.replace(at) == at && on.is_some() {
+            return Ok(());
+        }
+        if let Some((x, y)) = at {
+            go(&self.props, h!("x"), None, x, on, Duration::ZERO)?;
+            go(&self.props, h!("y"), None, y, on, Duration::ZERO)?;
+        }
+        go(&self.props, h!("on"), None, at.is_some() as u8 as f32, on, Duration::ZERO)
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,
@@ -294,6 +314,27 @@ impl Lens {
         e.SetScalarParameter(h!("r"), reach)?;
         e.SetScalarParameter(h!("m"), max - 1.0)?;
         v.StartAnimation(h!("Scale"), &e)
+    }
+    /// Let a highlight grow exactly as the picture on it does. It has the size of the whole page, so it
+    /// has to be told where on it the picture is.
+    pub fn ride(&self, v: &Visual, reach: f32, max: f32) -> Result<Ride> {
+        let c = v.Compositor()?;
+        let props = c.CreatePropertySet()?;
+        for n in [h!("x"), h!("y"), h!("on")] {
+            props.InsertScalar(n, 0.0)?;
+        }
+        let near = "Max(0, 1 - Abs(p.x - l.x) / r)";
+        let size = format!("1 + p.on * l.k * m * {near} * {near} * (3 - 2 * {near})");
+        let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3({size}, {size}, 1)")))?;
+        e.SetReferenceParameter(h!("l"), &self.props)?;
+        e.SetReferenceParameter(h!("p"), &props)?;
+        e.SetScalarParameter(h!("r"), reach)?;
+        e.SetScalarParameter(h!("m"), max - 1.0)?;
+        v.StartAnimation(h!("Scale"), &e)?;
+        let e = c.CreateExpressionAnimationWithExpression(h!("Vector3(p.x, p.y, 0)"))?;
+        e.SetReferenceParameter(h!("p"), &props)?;
+        v.StartAnimation(h!("CenterPoint"), &e)?;
+        Ok(Ride { props, at: Cell::new(None) })
     }
     pub fn follow(&self, x: f32) -> Result<()> {
         self.props.InsertScalar(h!("x"), x)
