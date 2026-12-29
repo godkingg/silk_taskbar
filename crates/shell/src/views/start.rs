@@ -4,6 +4,8 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
+/// Width of the panel with results in it.
+pub const SEARCH_W: f32 = 800.0;
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
@@ -37,7 +39,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (SEARCH_W.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };

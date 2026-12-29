@@ -1,10 +1,10 @@
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
-use crate::views::bar;
+use crate::views::{bar, settings};
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, pushes_out, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -50,14 +50,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         room
     });
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
-        };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = grow(&placed, i, s.0, hold(st, i), ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -74,6 +67,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// Would a panel of that width cost the bar some of its islands if it grew out of `who`?
+pub fn crowds(st: &State, sh: &Shared, mut ctx: Ctx, who: Island, w: f32) -> bool {
+    let all: Vec<_> = islands(st, sh, &mut ctx, None).into_iter().map(|(kind, r)| Placed { kind, x: r.x, w: r.w }).collect();
+    pushes_out(&all, who, w, hold(st, who), ctx.w, GAP, MARGIN)
+}
+/// Which point of an island stays when it grows: it stays over its place, and one from the side opens away from the pill.
+fn hold(st: &State, i: Island) -> f32 {
+    let at = |i: Island| st.cfg.bar.order.iter().position(|o| *o == i);
+    let mid = at(Island::Pill).unwrap_or(0);
+    match at(i).unwrap_or(mid).cmp(&mid) {
+        Ordering::Less => 1.0,
+        Ordering::Equal => 0.5,
+        Ordering::Greater => 0.0,
+    }
 }
 
 /// The glass behind the whole row. The button for the desktop stands apart in its corner, and an empty
@@ -128,6 +137,24 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
 }
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
+}
+
+/// Where the settings may be.
+pub fn room(ctx: Ctx) -> Rect {
+    rect(MARGIN, MARGIN, ctx.w - 2.0 * MARGIN, ctx.h - 2.0 * MARGIN)
+}
+/// The least they need, or less on a small screen.
+pub fn settings_min(ctx: Ctx) -> (f32, f32) {
+    (settings::MIN.0.min(ctx.w - 24.0), settings::MIN.1.min(ctx.h - 90.0))
+}
+/// The settings: in the middle, or where the user has put them, as far as this screen allows.
+pub fn settings(st: &State, ctx: Ctx) -> Rect {
+    let Some(r) = st.sheet.or(st.cfg.general.settings_at.map(|[x, y, w, h]| rect(x, y, w, h))) else {
+        return middle(ctx, (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)));
+    };
+    let (room, min) = (room(ctx), settings_min(ctx));
+    let r = rect(r.x, r.y, r.w.min(room.w).max(min.0), r.h.min(room.h).max(min.1));
+    smooth_core::layout::pulled(r, (0, 0), (0.0, 0.0), min, room)
 }
 
 #[cfg(test)]
@@ -198,6 +225,13 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_panel_that_costs_islands_lies_above_them() {
+        let sh = shared();
+        let (ctx, st) = screen(1280.0, 720.0);
+        assert!(crowds(&st, &sh, ctx, Island::Pill, 1200.0));
+        assert!(!crowds(&st, &sh, screen(3840.0, 2160.0).0, Island::Pill, 800.0));
     }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {

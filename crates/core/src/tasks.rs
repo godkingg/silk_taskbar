@@ -119,6 +119,42 @@ pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a
     by_exe.all(|id| id == first).then_some(first)
 }
 
+/// Programs that play in tabs, by their file.
+pub fn is_browser(exe: &str) -> bool {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    let file = file.strip_suffix(".exe").unwrap_or(&file);
+    const ALL: [&str; 18] =
+        ["chrome", "msedge", "brave", "firefox", "opera", "vivaldi", "browser", "coccoc", "arc", "zen", "chromium", "librewolf", "waterfox", "thorium", "floorp", "iron", "whale", "duckduckgo"];
+    ALL.contains(&file)
+}
+/// Does a media session that calls itself `source` come from a window of this app and program? Browsers with several
+/// profiles add the profile to their name.
+pub fn plays_as(source: &str, app: &str, exe: &str) -> bool {
+    let same = |s: &str| !s.is_empty() && source.eq_ignore_ascii_case(s);
+    same(app) || same(exe) || exe.rsplit('\\').next().is_some_and(same)
+}
+/// How well the name of a tab or window fits what is playing; 0 for not at all. The name says more than the title: how many
+/// messages wait, the site, that it makes a sound.
+pub fn tab_score(name: &str, title: &str, artist: &str) -> u32 {
+    let words = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let (name, title, artist) = (words(name), words(title), words(artist));
+    if title.is_empty() || name.is_empty() {
+        return 0;
+    }
+    let holds = |part: &[String]| !part.is_empty() && name.windows(part.len()).any(|w| w == part);
+    let by = holds(&artist) as u32 * 10;
+    if holds(&title) {
+        // Of two tabs with the title in their name the one that says little else.
+        return 100 + by + 40u32.saturating_sub((name.len() - title.len()) as u32);
+    }
+    let found = title.iter().filter(|w| name.contains(w)).count();
+    if found >= 2 && found * 10 >= title.len() * 7 {
+        40 + by + (found * 20 / title.len()) as u32
+    } else {
+        0
+    }
+}
+
 /// Something pinned to the Windows taskbar.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shortcut {
@@ -279,6 +315,20 @@ mod tests {
         assert_eq!(media_owner("", [("task", "", "")].into_iter()), None);
     }
 
+    #[test]
+    fn the_tab_that_plays() {
+        let title = "Thành Phố Buồn | Đan Nguyên";
+        let tabs = ["Hoạt Động Mê Cung | HoatHinh3D", "(47) Thành Phố Buồn | Đan Nguyên - YouTube - Audio playing", "Google Maps", "THÀNH PHỐ BUỒN (Phiên bản mới) - YouTube"];
+        let best = tabs.iter().max_by_key(|t| tab_score(t, title, "Dan Nguyen Entertainment")).unwrap();
+        assert_eq!(*best, tabs[1]);
+        assert_eq!((tab_score(tabs[0], title, ""), tab_score(tabs[2], title, "")), (0, 0));
+        // Part of a word is not the word, and nothing playing fits nothing.
+        assert_eq!((tab_score("Goose - Wikipedia", "Go", ""), tab_score("New tab", "", "")), (0, 0));
+        // The same title twice: rather the page itself than a search for it.
+        assert!(tab_score("Hello - YouTube", "Hello", "Adele") > tab_score("Hello by somebody else in a long list - YouTube", "Hello", "Adele"));
+        assert!(is_browser(r"C:\Program Files\BraveSoftware\brave.exe") && !is_browser(r"C:\Spotify\Spotify.exe") && !is_browser(""));
+        assert!(plays_as("brave.exe", "Brave", r"C:\x\brave.exe") && plays_as("Brave", "Brave", "") && !plays_as("Chrome", "Brave", r"C:\x\brave.exe"));
+    }
     #[test]
     fn whose_window() {
         let apps = [

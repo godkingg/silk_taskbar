@@ -48,7 +48,7 @@ pub struct Cargo {
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     match w {
-        _ if st.cfg.bar.floating_panels => None,
+        _ if st.floats() => None,
         // Its calendar belongs to the clock as much as to the pill.
         What::Home => Some(st.home_at),
         w => panel_owner(w),
@@ -428,6 +428,7 @@ impl Overlay {
                     s.update(&cx, &what, *r, dirty, spring)?;
                     if opens || held && self.raised != Some(*i) {
                         s.glass.lift(0.0, motion.feedback())?;
+                        s.glass.raise(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
                         if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
                             self.bars.Children()?.Remove(&c.visual)?;
@@ -472,11 +473,12 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Settings(_) => layout::settings(st, cx.ctx),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+                w if st.floats() && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -773,10 +775,26 @@ impl Overlay {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
+    /// The settings go where the pointer has them.
+    pub fn place_sheet(&mut self, st: &State, motion: Motion) {
+        let _ = self.with(st, motion, Slot::Sheet, |cx, s| {
+            let what = s.what.clone();
+            s.update(cx, &what, layout::settings(st, cx.ctx), 0, None)
+        });
+        self.mask(st);
+    }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
 
+    /// Is there no room for this panel in the row next to all the islands?
+    pub fn crowded(&self, st: &State, what: &What) -> bool {
+        let Some(owner) = (if *what == What::Home { Some(st.home_at) } else { panel_owner(what) }) else { return false };
+        let sh = &self.gfx.shared;
+        // Typing turns Start into the wider search, and it must not jump then.
+        let w = if *what == What::Start { views::start::SEARCH_W.min(self.ctx.w - 24.0) } else { views::size(st, sh, self.ctx, what).0 };
+        layout::crowds(st, sh, self.ctx, owner, w)
+    }
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {
         let _ = match x {
@@ -894,7 +912,13 @@ impl Overlay {
     }
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
+        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| !up || matches!(s.what, What::Island(_))) else { return };
+        if i == Island::Apps && st.cfg.bar.magnify {
+            // Its icons grow over its edge, and it grows with them. They stay where they are.
+            let more = if up && !motion.reduced { crate::surface::overhang(st.cfg.bar.icon_size) * self.scale } else { 0.0 };
+            let _ = s.glass.raise(more.round(), motion.follow());
+            return;
+        }
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }

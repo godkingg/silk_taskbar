@@ -42,6 +42,12 @@ fn tile(k: f32) -> f32 {
 }
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
+/// How far the highlight of a grown icon reaches over the edge of the island, and a little air above it.
+pub fn overhang(icon: f32) -> f32 {
+    // Both grow from the lower edge of the icon, and the highlight is 34 high in an island of 42.
+    let above = 17.0 + icon / 2.0 - 1.0;
+    ((GROWTH - 1.0) * above - 4.0 + 2.0).max(0.0)
+}
 /// How far from the pointer icons still grow.
 const REACH: f32 = 92.0;
 

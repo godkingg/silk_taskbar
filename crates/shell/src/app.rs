@@ -654,7 +654,7 @@ impl App {
                     self.leave_corner();
                 } else if !self.corner_done && self.shown.panel.is_none() && self.shown.menu.is_none() && !self.run.hands_off {
                     self.corner_done = true;
-                    self.show_desktop();
+                    self.corner_act();
                 }
             }
             Tick::Hop => self.hop(),
@@ -1098,6 +1098,11 @@ impl App {
                     self.dirty |= topic::BATTERY | topic::VIEW;
                 }
             }
+            Msg::Tab(to) => {
+                if wins::exists(to) {
+                    wins::activate(to);
+                }
+            }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
@@ -1280,7 +1285,11 @@ impl App {
             },
             reduced: !sys.animations,
         };
+        let was = self.st.pal.dark;
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        if was != dark {
+            self.tray_pictures();
+        }
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1718,16 +1727,24 @@ impl App {
             Some(p) => p.monitor,
             None => self.here(),
         });
+        let fresh = self.panel() != Some(&what);
+        if fresh {
+            self.st.home_at = Island::Pill;
+        }
+        // From page to page in Quick settings it stays where it is.
+        if !(matches!(what, What::Quick(_)) && matches!(self.panel(), Some(What::Quick(_)))) {
+            self.find_row(&what, monitor);
+        }
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
+            What::Start if self.st.floats() => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !self.st.floats() || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1740,10 +1757,6 @@ impl App {
             if let Some(screen) = self.screen(monitor) {
                 screen.vanish(false);
             }
-        }
-        let fresh = self.panel() != Some(&what);
-        if fresh {
-            self.st.home_at = Island::Pill;
         }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
@@ -1777,9 +1790,14 @@ impl App {
             }
         }
     }
+    /// Decide whether a panel grows out of its island or lies above the row.
+    pub fn find_row(&mut self, what: &What, monitor: isize) {
+        self.st.second_row = !self.st.cfg.bar.floating_panels && self.screen(monitor).is_some_and(|s| s.crowded(&self.st, what));
+    }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
         self.st.home_at = Island::Pill;
+        self.find_row(&what, monitor);
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
@@ -1803,6 +1821,7 @@ impl App {
             What::Clips => self.open_clips(),
             What::Home => {
                 self.st.day = self.st.today();
+                self.st.months = false;
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {
@@ -2036,15 +2055,8 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
-                let mut icons = self.st.icons.borrow_mut();
-                icons.retain(|k, _| !k.starts_with("tray:"));
-                for (i, t) in v.iter().enumerate() {
-                    let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
-                    icons.insert(format!("tray:{i}"), b);
-                }
-                drop(icons);
                 self.st.tray = v;
-                self.dirty |= topic::TRAY;
+                self.tray_pictures();
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
@@ -2055,6 +2067,21 @@ impl App {
                 }
             }
         }
+    }
+    /// The pictures of the tray icons, so that they can be seen on our glass.
+    fn tray_pictures(&mut self) {
+        let mut icons = self.st.icons.borrow_mut();
+        icons.retain(|k, _| !k.starts_with("tray:"));
+        for (i, t) in self.st.tray.iter().enumerate() {
+            let b = t.image.as_ref().map(|p| {
+                let mut bgra = p.bgra.clone();
+                smooth_core::color::ink_for(&mut bgra, p.w as usize, self.st.pal.dark);
+                Bitmap::new(p.w, p.h, bgra)
+            });
+            icons.insert(format!("tray:{i}"), b);
+        }
+        drop(icons);
+        self.dirty |= topic::TRAY;
     }
     /// Say when a limit is nearly used up, and when it is back.
     fn limits(&mut self) {

@@ -132,6 +132,17 @@ impl Island {
     }
 }
 
+/// What the far right end of the bar does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CornerDoes {
+    Desktop,
+    /// Go to the window used before, as a short Alt+Tab does.
+    Window,
+    Start,
+    Quick,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -157,6 +168,8 @@ pub struct General {
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub alt_tab: bool,
+    /// In our Alt+Tab the pointer chooses too, not only the keys and a click.
+    pub switch_by_pointing: bool,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
@@ -165,6 +178,9 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Where the settings were left on the screen: x, y, width and height. In the middle until they are moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings_at: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -211,8 +227,11 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// One piece of glass behind all the islands, instead of one piece each.
     pub plate: bool,
-    /// The far right end of the bar shows the desktop when the pointer rests there, as in Windows.
+    /// The far right end of the bar does something, as in Windows.
     pub desktop_corner: bool,
+    /// Only on a click; otherwise it is enough to rest the pointer there.
+    pub corner_click: bool,
+    pub corner_does: CornerDoes,
     /// The file with the levels of wireless devices. Empty: the one BatteryHub writes.
     pub battery_file: String,
     /// The program that reads those levels. Empty: `BatteryHub.exe` next to Silk Taskbar, if it is there.
@@ -331,12 +350,14 @@ impl Default for General {
             replace_taskbar: true,
             win_key: true,
             alt_tab: true,
+            switch_by_pointing: true,
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
             updates: true,
+            settings_at: None,
         }
     }
 }
@@ -378,6 +399,8 @@ impl Default for Bar {
             tray_pins: vec![],
             plate: true,
             desktop_corner: true,
+            corner_click: false,
+            corner_does: CornerDoes::Desktop,
             battery_file: String::new(),
             battery_app: String::new(),
             hidden_devices: vec![],
@@ -486,6 +509,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        self.general.settings_at = self.general.settings_at.filter(|r| r.iter().all(|v| v.is_finite()));
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }

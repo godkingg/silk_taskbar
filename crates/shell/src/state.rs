@@ -68,7 +68,11 @@ pub enum Menu {
     Power,
     /// The languages to choose from.
     Language,
+    /// What the right end of the bar can do.
+    Corner,
     Stash(u64),
+    /// The screenshot in the pill.
+    Shot,
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -177,6 +181,8 @@ pub enum Act {
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
+    /// Show who plays: the window, and in a browser the tab.
+    Player,
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -202,6 +208,9 @@ pub enum Act {
     CopyCode,
     Day(Date),
     Month,
+    /// Choose among the months of a year, and that choice.
+    Months,
+    GoMonth(Date),
     EventDelete(usize),
     Field(Field),
     Submit(Field),
@@ -390,6 +399,8 @@ pub struct State {
     pub stats: os::stats::Stats,
     /// The battery levels of wireless devices, as BatteryHub reports them.
     pub devices: Vec<smooth_core::battery::Device>,
+    /// The open panel is so wide that it would push islands off the screen, so it lies above the row instead.
+    pub second_row: bool,
     /// The island the home panel grows out of: the clock when it was opened there, otherwise the pill.
     pub home_at: Island,
     /// What has been seen during each device's current charge, for the time to full.
@@ -428,6 +439,10 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    /// Its months are shown instead of its days.
+    pub months: bool,
+    /// Where the settings are while they are moved or resized.
+    pub sheet: Option<smooth_core::Rect>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -450,6 +465,10 @@ impl State {
     /// What a wireless device is: what the user says, or what it seems to be.
     pub fn device_kind<'a>(&'a self, d: &'a smooth_core::battery::Device) -> &'a str {
         self.cfg.bar.device_kinds.get(d.id()).map_or(d.looks_like(), String::as_str)
+    }
+    /// Do panels lie above the row of islands instead of growing out of one?
+    pub fn floats(&self) -> bool {
+        self.cfg.bar.floating_panels || self.second_row
     }
     pub fn device_hidden(&self, d: &smooth_core::battery::Device) -> bool {
         self.cfg.bar.hidden_devices.iter().any(|h| h == d.id())
@@ -494,6 +513,7 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             devices: vec![],
+            second_row: false,
             home_at: Island::Pill,
             charges: smooth_core::store::load(&os::util::data_dir().join("battery_charge.json")),
             cpu: Default::default(),
@@ -524,6 +544,8 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            months: false,
+            sheet: None,
             drafts: Default::default(),
             field: None,
             results: vec![],

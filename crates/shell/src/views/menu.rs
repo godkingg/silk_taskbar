@@ -102,6 +102,17 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Corner => {
+            let line = |d: smooth_core::config::CornerDoes| {
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.corner_does = d));
+                i(if st.cfg.bar.corner_does == d { g::CHECK } else { NONE }, super::settings::corner_name(d), act)
+            };
+            super::settings::CORNER.map(line).into()
+        }
+        Menu::Shot => vec![
+            i(g::HIDE, tr("Do not show screenshots here"), Act::Set(std::rc::Rc::new(|c: &mut smooth_core::config::Config| c.alerts.shots = false))),
+            i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Alerts))),
+        ],
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
             let line = |code: &str, label: &str| {

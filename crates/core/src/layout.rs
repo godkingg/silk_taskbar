@@ -15,6 +15,47 @@ pub struct Placed<K> {
     pub w: f32,
 }
 
+/// Which sides of a window the pointer has: -1 for left or top, 1 for right or bottom. With none of them it moves.
+pub type Edges = (i8, i8);
+
+/// The sides near a point of `r`; corners reach further than the straight parts.
+pub fn edges(r: Rect, x: f32, y: f32) -> Edges {
+    let near = |d: f32| {
+        let side = |at: f32, from: f32, to: f32| {
+            if at - from < d {
+                -1
+            } else if to - at < d {
+                1
+            } else {
+                0
+            }
+        };
+        (side(x, r.x, r.right()), side(y, r.y, r.bottom()))
+    };
+    let corner = near(20.0);
+    if corner.0 != 0 && corner.1 != 0 {
+        corner
+    } else {
+        near(7.0)
+    }
+}
+/// Where `r` is after the pointer has moved by `(dx, dy)`, inside of `room` and never smaller than `min`.
+pub fn pulled(r: Rect, by: Edges, (dx, dy): (f32, f32), min: (f32, f32), room: Rect) -> Rect {
+    // While one side is pulled, the other direction stays as it is.
+    let (dx, dy) = if by == (0, 0) { (dx, dy) } else { (dx * by.0.abs() as f32, dy * by.1.abs() as f32) };
+    let one = |side: i8, from: f32, to: f32, d: f32, min: f32, low: f32, high: f32| match side {
+        0 => {
+            let at = (from + d).min(high - (to - from)).max(low);
+            (at, at + to - from)
+        }
+        1 => (from, (to + d).min(high).max(from + min)),
+        _ => ((from + d).max(low).min(to - min), to),
+    };
+    let (x, right) = one(by.0, r.x, r.right(), dx.round(), min.0, room.x, room.right());
+    let (y, bottom) = one(by.1, r.y, r.bottom(), dy.round(), min.1, room.y, room.bottom());
+    rect(x, y, right - x, bottom - y)
+}
+
 /// A row of islands, centred as a whole.
 pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
@@ -51,6 +92,11 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
         x += p.w + gap;
     }
     out
+}
+
+/// Would a panel of that width that grows out of `who` push others of the row off the screen?
+pub fn pushes_out<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> bool {
+    grow(row, who, w, hold, width, gap, margin).len() < row.len()
 }
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
@@ -203,6 +249,18 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 mod tests {
     use super::*;
     #[test]
+    fn a_window_is_moved_and_pulled() {
+        let (r, room, min) = (rect(100.0, 100.0, 400.0, 300.0), rect(10.0, 10.0, 980.0, 580.0), (300.0, 200.0));
+        let to = |by, d| pulled(r, by, d, min, room);
+        assert_eq!(to((0, 0), (50.0, -30.0)), rect(150.0, 70.0, 400.0, 300.0));
+        assert_eq!(to((0, 0), (5000.0, -5000.0)), rect(590.0, 10.0, 400.0, 300.0), "it stays on the screen");
+        assert_eq!(to((1, 1), (50.0, 40.0)), rect(100.0, 100.0, 450.0, 340.0));
+        assert_eq!(to((-1, 0), (-50.0, 40.0)), rect(50.0, 100.0, 450.0, 300.0));
+        assert_eq!(to((-1, -1), (5000.0, 5000.0)), rect(200.0, 200.0, 300.0, 200.0), "the other side stays where it is");
+        assert_eq!(to((1, 1), (-5000.0, 5000.0)), rect(100.0, 100.0, 300.0, 490.0));
+        assert_eq!((edges(r, 300.0, 250.0), edges(r, 103.0, 250.0), edges(r, 485.0, 385.0), edges(r, 300.0, 385.0)), ((0, 0), (-1, 0), (1, 1), (0, 0)));
+    }
+    #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);
         assert_eq!(land((800.0, 600.0), (-960.0, 880.0), work), rect(-1360.0, 580.0, 800.0, 600.0));
@@ -294,6 +352,12 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+    }
+    #[test]
+    fn a_wide_panel_is_known_before_it_opens() {
+        let r = row(&[Item { kind: 'a', w: 200.0 }, Item { kind: 'b', w: 250.0 }, Item { kind: 'c', w: 200.0 }], 1280.0, 8.0);
+        assert!(!pushes_out(&r, 'b', 456.0, 0.5, 1280.0, 8.0, 8.0));
+        assert!(pushes_out(&r, 'b', 900.0, 0.5, 1280.0, 8.0, 8.0));
     }
     #[test]
     fn input_bounds_tightly_wraps_active_regions() {
