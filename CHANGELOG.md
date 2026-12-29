@@ -3,6 +3,30 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Silk Taskbar: what they will notice, in plain words.
 
+## 0.6.4
+
+### New
+
+- Start and other wide panels open above the bar when there is no room for them beside the islands. Before, the islands that
+  did not fit went away until the panel was closed.
+- The pill can be dragged along the bar like every other island.
+- The right end of the bar: choose whether it takes a click or only the pointer, and whether it shows the desktop, goes to the
+  previous window, or opens Start or Quick settings. Settings → Bar.
+- Click the name of the month in the calendar to choose any month, and jump 5 or 10 years at a time. The wheel turns the pages.
+- Alt+Tab can leave the choice to the keys alone: Settings → Shortcuts → Choose by pointing.
+- Right-click a screenshot in the pill to see no more of them there.
+
+### Better
+
+- The island of the apps grows together with the icon under the pointer.
+
+### Fixed
+
+- A click on the cover of what is playing goes to the tab that plays, not only to the browser. It no longer minimises the
+  browser when that is already in front.
+- Black numbers and symbols of apps in the background can be read on dark glass, and white ones on light glass.
+- With screenshots switched off, the message of the Snipping Tool about them stays away too.
+
 ## 0.6.3
 
 ### New

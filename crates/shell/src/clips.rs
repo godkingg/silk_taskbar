@@ -370,7 +370,8 @@ impl App {
     }
     /// Is this the Snipping Tool telling what the pill already shows?
     pub fn told_by_shot(&self, aumid: &str) -> bool {
-        aumid.starts_with(SNIPPING) && self.shots.recent(Instant::now())
+        // Who does not want to see screenshots here does not want to read about them either.
+        aumid.starts_with(SNIPPING) && (!self.st.cfg.alerts.shots || self.shots.recent(Instant::now()))
     }
     pub fn draw_on(&mut self, path: String) {
         self.expect();

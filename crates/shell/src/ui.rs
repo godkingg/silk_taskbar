@@ -166,6 +166,8 @@ pub struct Out {
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
     pub caret: Option<Rect>,
+    /// Where the wheel turns the pages of the calendar.
+    pub calendar: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,

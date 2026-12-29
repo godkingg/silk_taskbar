@@ -177,6 +177,15 @@ macro_rules! picks {
     };
 }
 
+pub const CORNER: [CornerDoes; 4] = [CornerDoes::Desktop, CornerDoes::Window, CornerDoes::Start, CornerDoes::Quick];
+pub fn corner_name(d: CornerDoes) -> &'static str {
+    match d {
+        CornerDoes::Desktop => tr("Show desktop"),
+        CornerDoes::Window => tr("Previous window"),
+        CornerDoes::Start => tr("Start"),
+        CornerDoes::Quick => tr("Quick settings"),
+    }
+}
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -283,7 +292,13 @@ fn rows(l: &mut List, p: Page) {
                 l.field(tr("Battery file"), tr("Empty for the file BatteryHub writes"), Field::BatteryFile, tr("Default file"));
                 l.field(tr("Battery program"), tr("Empty to look beside Silk Taskbar"), Field::BatteryApp, tr("Next to Silk Taskbar"));
             }
-            l.toggle(tr("Show desktop at the right end"), tr("Rest the pointer there, as in Windows"), cfg.bar.desktop_corner, |c| c.bar.desktop_corner ^= true);
+            let (on, click) = (cfg.bar.desktop_corner, cfg.bar.corner_click);
+            let way = |on: bool, click: bool| -> Change { Rc::new(move |c: &mut Config| (c.bar.desktop_corner, c.bar.corner_click) = (on, click)) };
+            l.pick(tr("Right end of the bar"), "", &[(tr("Off"), !on, way(false, click)), (tr("On a click"), on && click, way(true, true)), (tr("On pointing"), on && !click, way(true, false))]);
+            if on {
+                let widest = CORNER.iter().map(|d| l.ui.p.measure(corner_name(*d), 13.0, 600)).fold(0.0, f32::max);
+                l.select(tr("What it does"), "", corner_name(cfg.bar.corner_does), widest, Menu::Corner);
+            }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
@@ -353,6 +368,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
+            if cfg.general.alt_tab {
+                l.toggle(tr("Choose by pointing"), tr("In Alt+Tab, the window under the pointer is chosen"), cfg.general.switch_by_pointing, |c| c.general.switch_by_pointing ^= true);
+            }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
             l.toggle(
                 "Win+V",

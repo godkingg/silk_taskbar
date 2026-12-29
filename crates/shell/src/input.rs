@@ -133,7 +133,9 @@ impl App {
                     if self.corner != Some(self.screens[n].m.id) {
                         self.corner = Some(self.screens[n].m.id);
                         self.corner_done = false;
-                        self.after(Tick::Corner, 300);
+                        if !self.st.cfg.bar.corner_click {
+                            self.after(Tick::Corner, 300);
+                        }
                     }
                     self.point(n, None);
                 } else {
@@ -166,7 +168,7 @@ impl App {
                         self.grab = Grab::App(key, h, px - middle);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && self.screens[n].side == Side::Here && self.shown.panel.is_none() => {
                         let i = *i;
                         let (place, px) = (*place, *px);
                         self.hide_tip();
@@ -287,7 +289,7 @@ impl App {
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         // Pointing chooses in the switcher only after the cursor has moved.
         if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if self.switch_cursor.is_none() {
+            if self.switch_cursor.is_none() && self.st.cfg.general.switch_by_pointing {
                 if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
                     self.st.selected = i;
                     self.dirty |= topic::VIEW;
@@ -378,10 +380,10 @@ impl App {
                 self.close_menu();
             } else if self.shown.panel.is_some() {
                 self.close(false);
-            } else if button == Button::Left && !self.corner_done {
+            } else if button == Button::Left && (!self.corner_done || self.st.cfg.bar.corner_click) {
                 self.corner = Some(self.screens[n].m.id);
                 self.corner_done = true;
-                self.show_desktop();
+                self.corner_act();
             }
             return;
         }
@@ -669,6 +671,17 @@ impl App {
             if steps != 0 {
                 self.turned -= steps * 60;
                 self.volume(steps);
+            }
+            return;
+        }
+        let calendar = self.screens[n].surface(slot).filter(|s| s.what == What::Home).is_some_and(|s| s.page.out.calendar.is_some_and(|r| r.contains(x - s.rect.x, y - s.rect.y)));
+        if calendar {
+            self.turned += delta;
+            let steps = self.turned / 120;
+            if steps != 0 {
+                self.turned -= steps * 120;
+                self.st.day = crate::views::home::turn(&self.st, -steps as i64);
+                self.dirty |= topic::VIEW;
             }
             return;
         }

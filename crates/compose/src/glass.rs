@@ -103,6 +103,9 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    /// What was asked for, and how much higher it is for now.
+    asked: Cell<Shape>,
+    raised: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -179,6 +182,8 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            asked: Cell::new(Shape { rect: rect(0.0, 0.0, 0.0, 0.0), radius: 0.0 }),
+            raised: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -277,7 +282,8 @@ impl Glass {
 
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
-        [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]
+        let up = self.raised.get();
+        [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h + up, s.radius + up / 2.0]
     }
 
     /// Change the resting point without moving anything.
@@ -286,6 +292,7 @@ impl Glass {
             return Ok(());
         }
         let now = Instant::now();
+        self.raised.set(0.0);
         let shape = self.shape(now);
         self.anchor.set((ax, ay));
         self.props.InsertScalar(h!("ax"), ax)?;
@@ -296,6 +303,7 @@ impl Glass {
     /// Head for a shape. `None` jumps there.
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
         let now = Instant::now();
+        self.asked.set(s);
         let target = self.numbers(s);
         let mut vals = self.values.borrow_mut();
         for (i, a) in vals.iter_mut().enumerate() {
@@ -356,6 +364,13 @@ impl Glass {
             return Ok(());
         }
         go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
+    }
+    /// Grow by `up` pixels away from the point that stays, and leave what is on it where it is; 0 to go back.
+    pub fn raise(&self, up: f32, on: Option<Spring>) -> Result<()> {
+        if self.raised.replace(up) == up {
+            return Ok(());
+        }
+        self.move_to(self.asked.get(), on)
     }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {

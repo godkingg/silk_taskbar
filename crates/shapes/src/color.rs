@@ -205,6 +205,40 @@ impl Palette {
     }
 }
 
+/// Icons in the notification area are drawn for the taskbar of Windows. When our glass is of the other kind, a black number
+/// or symbol is lost on it. Such ink changes sides here; colours stay, and so does every icon that has a body
+/// of its own, unless all of it would be lost. `bgra` is premultiplied. Says whether anything has changed.
+pub fn ink_for(bgra: &mut [u8], dark_glass: bool) -> bool {
+    let (px, _) = bgra.as_chunks_mut::<4>();
+    // How light it is without its transparency, if it is a grey at all.
+    let grey = |p: &[u8; 4]| {
+        let a = p[3] as f32;
+        let (lo, hi) = (p[0].min(p[1]).min(p[2]) as f32, p[0].max(p[1]).max(p[2]) as f32);
+        (a > 0.0 && (hi - lo) / a < 0.18).then_some(hi / a)
+    };
+    let (mut all, mut lost, mut seen) = (0.0, 0.0, 0.0);
+    for p in px.iter() {
+        let a = p[3] as f32 / 255.0;
+        all += a;
+        match grey(p) {
+            Some(v) if (v < 0.35) == dark_glass && !(0.35..=0.65).contains(&v) => lost += a,
+            Some(v) if !(0.35..=0.65).contains(&v) => seen += a,
+            _ => {}
+        }
+    }
+    let covers = all / px.len().max(1) as f32;
+    if all < 1.0 || covers > 0.5 && lost < all * 0.95 || lost < all * 0.45 || seen > all * 0.12 {
+        return false;
+    }
+    for p in px.iter_mut().filter(|p| grey(p).is_some()) {
+        let a = p[3];
+        for v in &mut p[..3] {
+            *v = a.saturating_sub(*v);
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +266,39 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn lost_ink_changes_sides() {
+        // 10 × 10: a bar of `ink` over a fifth, a line of `mark`, the rest empty.
+        let icon = |ink: [u8; 4], n: usize, mark: [u8; 4]| {
+            (0..100)
+                .flat_map(|i| {
+                    if i < n {
+                        ink
+                    } else if i >= 90 {
+                        mark
+                    } else {
+                        [0; 4]
+                    }
+                })
+                .collect::<Vec<u8>>()
+        };
+        let (black, white, green) = ([0, 0, 0, 255], [255, 255, 255, 255], [80, 160, 16, 255]);
+        let mut a = icon(black, 25, green);
+        assert!(ink_for(&mut a, true));
+        assert_eq!((&a[..4], &a[360..364]), (&white[..], &green[..]), "the number turns white, its line stays green");
+        let mut b = icon(white, 25, green);
+        assert!(!ink_for(&mut b, true) && ink_for(&mut b, false));
+        assert_eq!(b[..4], black);
+        // Soft edges stay as soft as they were.
+        let mut soft = icon([0, 0, 0, 128], 25, [0; 4]);
+        assert!(ink_for(&mut soft, true));
+        assert_eq!(soft[..4], [128, 128, 128, 128]);
+        // A black tile, a tile with white on it, and colours are pictures, not ink.
+        for (ink, n, mark) in [(black, 90, green), (green, 25, white), (black, 20, white)] {
+            assert!(!ink_for(&mut icon(ink, n, mark), true));
+        }
+        assert!(!ink_for(&mut [], true));
     }
     #[test]
     fn text_is_readable_on_every_accent() {

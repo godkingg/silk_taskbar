@@ -1,6 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
+use crate::jobs::Msg;
 use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
@@ -32,6 +33,43 @@ impl App {
             self.say(tr("Show desktop"), tr("That did not work"));
         }
     }
+    /// What the user wants from the far right end of the bar.
+    pub fn corner_act(&mut self) {
+        use smooth_core::config::CornerDoes;
+        let monitor = self.corner;
+        match self.st.cfg.bar.corner_does {
+            CornerDoes::Desktop => self.show_desktop(),
+            CornerDoes::Window => {
+                self.windows();
+                let front = wins::foreground();
+                if let Some(w) = self.st.wins.iter().find(|w| w.hwnd != front).map(|w| w.hwnd) {
+                    wins::activate(w);
+                }
+            }
+            CornerDoes::Start => self.open(What::Start, monitor, None),
+            CornerDoes::Quick => self.open(What::Quick(Quick::Main), monitor, None),
+        }
+    }
+    /// Go to what is playing. A browser has many tabs, and only one of them plays.
+    fn show_player(&mut self) {
+        let Some(t) = self.st.track.clone() else { return };
+        let windows = crate::views::home::player_windows(&self.st, &t.app);
+        let Some(first) = windows.first().map(|w| w.hwnd) else {
+            if let Some(Act::Launch(id)) = crate::views::home::player_target(&self.st, &t.app) {
+                self.launch(id, false);
+            }
+            return;
+        };
+        let score = move |name: &str| smooth_core::tasks::tab_score(name, &t.title, &t.artist);
+        let browser = windows.iter().any(|w| smooth_core::tasks::is_browser(&w.exe));
+        let all: Vec<isize> = windows.iter().map(|w| w.hwnd).collect();
+        self.close(false);
+        if !browser {
+            return wins::activate(first);
+        }
+        let done = self.link.post(Msg::Tab);
+        util::thread("tab", move || done(smooth_platform::tabs::select(&all, score).unwrap_or(first)));
+    }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
@@ -56,12 +94,13 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     // The calendar opens where the clock is, wherever that has been moved to.
                     let clock = w == What::Home && at.slot == Slot::Bar(smooth_core::config::Island::Status);
                     self.open(w, Some(at.monitor), from);
                     if clock {
                         self.st.home_at = smooth_core::config::Island::Status;
+                        self.find_row(&What::Home, at.monitor);
                     }
                 }
             }
@@ -134,6 +173,7 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::Player => self.show_player(),
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
@@ -247,6 +287,16 @@ impl App {
             }
             Act::Month => {
                 self.st.month ^= true;
+                self.st.months = false;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Months => {
+                self.st.months ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::GoMonth(d) => {
+                self.st.day = d;
+                self.st.months = false;
                 self.dirty |= topic::VIEW;
             }
             Act::EventDelete(i) => {

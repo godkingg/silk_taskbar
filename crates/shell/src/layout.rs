@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, pushes_out, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -50,14 +50,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         room
     });
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
-        };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = grow(&placed, i, s.0, hold(st, i), ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
@@ -74,6 +67,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// Would a panel of that width cost the bar some of its islands if it grew out of `who`?
+pub fn crowds(st: &State, sh: &Shared, mut ctx: Ctx, who: Island, w: f32) -> bool {
+    let all: Vec<_> = islands(st, sh, &mut ctx, None).into_iter().map(|(kind, r)| Placed { kind, x: r.x, w: r.w }).collect();
+    pushes_out(&all, who, w, hold(st, who), ctx.w, GAP, MARGIN)
+}
+/// Which point of an island stays when it grows: it stays over its place, and one from the side opens away from the pill.
+fn hold(st: &State, i: Island) -> f32 {
+    let at = |i: Island| st.cfg.bar.order.iter().position(|o| *o == i);
+    let mid = at(Island::Pill).unwrap_or(0);
+    match at(i).unwrap_or(mid).cmp(&mid) {
+        Ordering::Less => 1.0,
+        Ordering::Equal => 0.5,
+        Ordering::Greater => 0.0,
+    }
 }
 
 /// The glass behind the whole row. The button for the desktop stands apart in its corner, and an empty
@@ -198,6 +207,13 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_panel_that_costs_islands_lies_above_them() {
+        let sh = shared();
+        let (ctx, st) = screen(1280.0, 720.0);
+        assert!(crowds(&st, &sh, ctx, Island::Pill, 1200.0));
+        assert!(!crowds(&st, &sh, screen(3840.0, 2160.0).0, Island::Pill, 800.0));
     }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {

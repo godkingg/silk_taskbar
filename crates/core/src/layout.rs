@@ -53,6 +53,11 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
+/// Would a panel of that width that grows out of `who` push others of the row off the screen?
+pub fn pushes_out<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> bool {
+    grow(row, who, w, hold, width, gap, margin).len() < row.len()
+}
+
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     let slots = ((room - pad) / slot).floor().max(1.0) as usize;
@@ -294,6 +299,12 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+    }
+    #[test]
+    fn a_wide_panel_is_known_before_it_opens() {
+        let r = row(&[Item { kind: 'a', w: 200.0 }, Item { kind: 'b', w: 250.0 }, Item { kind: 'c', w: 200.0 }], 1280.0, 8.0);
+        assert!(!pushes_out(&r, 'b', 456.0, 0.5, 1280.0, 8.0, 8.0));
+        assert!(pushes_out(&r, 'b', 900.0, 0.5, 1280.0, 8.0, 8.0));
     }
     #[test]
     fn input_bounds_tightly_wraps_active_regions() {
