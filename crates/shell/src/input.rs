@@ -6,12 +6,12 @@ use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
-use crate::views::topic;
+use crate::views::{settings, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, make_way, move_item};
+use smooth_core::layout::{drop_index, edges, make_way, move_item, pulled, Edges};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -42,6 +42,8 @@ pub enum Grab {
     Island(Island, f32),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// The settings, by which sides, from where on the screen, and the place they had.
+    Sheet(Edges, (f32, f32), Rect),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -206,7 +208,26 @@ impl App {
                 let (i, left) = (*i, x - *grip);
                 self.drag_island(n, i, left);
             }
+            Grab::Sheet(by, (px, py), from) => {
+                let ctx = self.screens[n].ctx;
+                let r = pulled(*from, *by, (x - px, y - py), crate::layout::settings_min(ctx), crate::layout::room(ctx));
+                if self.st.sheet != Some(r) {
+                    self.st.sheet = Some(r);
+                    self.screens[n].place_sheet(&self.st, self.motion);
+                }
+            }
             Grab::Window => {}
+        }
+    }
+    /// The settings under this point and nothing else: the sides of them that are near.
+    fn sheet_edges(&self, n: usize, x: f32, y: f32) -> Option<(Edges, Rect)> {
+        let r = self.screens[n].surface(Slot::Sheet).filter(|s| matches!(s.what, What::Settings(_)))?.rect;
+        (self.screens[n].hit(&self.st, x, y) == Some((Slot::Sheet, None))).then(|| (edges(r, x, y), r))
+    }
+    /// Remember where the settings were put.
+    fn put_sheet(&mut self) {
+        if let Some(r) = self.st.sheet.take() {
+            self.set(|c| c.general.settings_at = Some([r.x, r.y, r.w, r.h]));
         }
     }
 
@@ -257,7 +278,11 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.shown.menu.is_none() || *s == Slot::Menu).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        let edges = at.filter(|_| matches!(hit, Some((_, Slot::Sheet, None)))).and_then(|(x, y)| self.sheet_edges(n, x, y)).map_or((0, 0), |e| e.0);
         if hit == self.hover {
+            if matches!(hit, Some((_, Slot::Sheet, None))) {
+                win::cursor(win::Shape::of(edges));
+            }
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
             }
@@ -286,7 +311,7 @@ impl App {
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
-        win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
+        win::cursor(if spot.as_ref().is_some_and(|s| s.role == Role::Field) { win::Shape::Text } else { win::Shape::of(edges) });
         // Pointing chooses in the switcher only after the cursor has moved.
         if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
             if self.switch_cursor.is_none() && self.st.cfg.general.switch_by_pointing {
@@ -403,6 +428,16 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field());
+                // The settings are a window: the top and the list of pages move them, the edges resize them.
+                if let Some((by, r)) = self.sheet_edges(n, x, y).filter(|_| button == Button::Left) {
+                    if wins::foreground() != h {
+                        self.keep_open(h);
+                    }
+                    if by != (0, 0) || y - r.y < settings::HEAD || x - r.x < settings::NAV {
+                        win::capture(Some(h));
+                        self.grab = Grab::Sheet(by, (x, y), r);
+                    }
+                }
             }
             return;
         };
@@ -523,6 +558,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Sheet(..) => self.put_sheet(),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -558,6 +594,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Sheet(..) => self.put_sheet(),
             Grab::Text(..) => {}
         }
     }

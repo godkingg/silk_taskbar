@@ -473,6 +473,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Settings(_) => layout::settings(st, cx.ctx),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -773,6 +774,14 @@ impl Overlay {
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+    }
+    /// The settings go where the pointer has them.
+    pub fn place_sheet(&mut self, st: &State, motion: Motion) {
+        let _ = self.with(st, motion, Slot::Sheet, |cx, s| {
+            let what = s.what.clone();
+            s.update(cx, &what, layout::settings(st, cx.ctx), 0, None)
+        });
+        self.mask(st);
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)

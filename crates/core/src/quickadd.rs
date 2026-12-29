@@ -2,6 +2,7 @@
 //! languages, see `Words`.
 use crate::date::Date;
 use crate::i18n::{locales, words, Locale, Words};
+use crate::when::{self, Names, When};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -153,6 +154,15 @@ fn day_at(say: Say, low: &[String], at: usize, today: Date) -> Option<(Date, usi
     near.chain(named).max_by_key(|d| d.1)
 }
 
+/// A date in numbers or with the name of a month. `1/2` in the middle of a text is a half, so without a year it has to stand
+/// where a day would.
+fn date_at(say: Say, names: &Names, low: &[String], at: usize, today: Date) -> Option<(Date, usize)> {
+    let (When::Day(d), n) = when::read(names, low, at, today)? else { return None };
+    let bare = n == 1 && low[at].matches('/').count() == 1 && !low[at].contains('月');
+    let first = at == 0 && !["1/2", "1/3", "2/3", "1/4", "3/4", "24/7"].contains(&low[at].as_str());
+    (!bare || first || means_day(say, low, at, n)).then_some((d, n))
+}
+
 /// Puts spaces behind a day and a time that some languages write together with the rest: `明日の15時に歯医者`, `明天下午3点看牙医`.
 /// Only at the beginning, or it would find some inside of words.
 fn apart(w: &'static Words, part: &str) -> String {
@@ -188,15 +198,34 @@ fn apart(w: &'static Words, part: &str) -> String {
 
 /// `page` is the day that is meant when the text names none.
 pub fn parse(text: &str, today: Date, page: Date) -> Option<Entry> {
-    read(&words(), text, today, page)
+    read(&words(), &Names::now(), text, today, page)
 }
-fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
+/// The words of a text, in small letters.
+fn small(toks: &[&str]) -> Vec<String> {
+    toks.iter().map(|t| t.trim_matches([',', ';']).to_lowercase()).collect()
+}
+/// Where a text that is nothing but a day, a month or a year leads: `15/3`, `tomorrow`, `3/2027`, `2027`.
+pub fn place(text: &str, today: Date) -> Option<When> {
+    find_place(&words(), &Names::now(), text, today)
+}
+fn find_place(say: Say, names: &Names, text: &str, today: Date) -> Option<When> {
+    let text = narrow(text);
+    let low = small(&text.split_whitespace().collect::<Vec<_>>());
+    let whole = |at: usize| {
+        let near = day_at(say, &low, at, today).map(|(d, n)| (When::Day(d), n));
+        near.into_iter().chain(when::read(names, &low, at, today)).find(|(_, n)| at + n == low.len()).map(|w| w.0)
+    };
+    // "on 15/3", "năm 2027"
+    let from = phrase(say, |w| &w.joiners, &low, 0).into_iter().chain((low.first().map(String::as_str) == Some("năm")).then_some(1));
+    whole(0).or_else(|| from.filter(|n| *n < low.len()).find_map(whole))
+}
+fn read(say: Say, names: &Names, text: &str, today: Date, page: Date) -> Option<Entry> {
     let mut text = text.to_string();
     if let Some(w) = say.iter().find(|w| w.no_spaces) {
         text = narrow(&text).split_whitespace().map(|p| apart(w, p) + " ").collect();
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
-    let low: Vec<String> = toks.iter().map(|t| t.trim_matches([',', ';']).to_lowercase()).collect();
+    let low = small(&toks);
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -211,7 +240,8 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     let mut i = 0;
     while i < toks.len() {
         let beside_day = std::mem::take(&mut after_day);
-        if minutes.is_none() {
+        let date = if day.is_none() { date_at(say, names, &low, i, today) } else { None };
+        if minutes.is_none() && date.is_none() {
             if let Some((m, n, dotted)) = time_at(say, &low, i) {
                 if dotted && !beside_day && ends_with(say, |w| &w.at, &low[..i]) == 0 {
                     maybe = Some((words.len(), m));
@@ -226,7 +256,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
             }
         }
         if day.is_none() {
-            if let Some((d, n)) = day_at(say, &low, i, today) {
+            if let Some((d, n)) = date.or_else(|| day_at(say, &low, i, today)) {
                 day = Some(d);
                 after_day = true;
                 if let Some((_, m)) = maybe.filter(|m| minutes.is_none() && m.0 + 1 == words.len()) {
@@ -327,6 +357,9 @@ const DAY_MAX: i64 = 86_400;
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
+        super::read(say, &Names { months: vec![], month_first: false }, text, today, page)
+    }
     fn say(codes: &[&str]) -> Vec<&'static Words> {
         codes.iter().map(|c| crate::i18n::find(c).unwrap().words()).collect()
     }
@@ -451,6 +484,32 @@ mod tests {
             (got != (*title, *ahead, *time)).then(|| format!("{code}: {text} -> {got:?}"))
         });
         assert_eq!(wrong.collect::<Vec<_>>(), Vec::<String>::new());
+    }
+    #[test]
+    fn a_date_says_the_day() {
+        let t = Date::new(2026, 12, 29); // Tuesday
+        let vi = Names { months: (1..=12).map(|m| (format!("tháng {m}"), m)).collect(), month_first: false };
+        let p = |s: &str| super::read(&say(&["en", "vi"]), &vi, s, t, t).map(|e| (e.title, e.day, e.minutes));
+        let day = Date::new(2027, 3, 15);
+        for s in ["Họp nhóm 15/3 9h", "15/3 Họp nhóm 9h", "Họp nhóm ngày 15/3 lúc 9h", "9h Họp nhóm 15/3/2027", "15 tháng 3 năm 2027 Họp nhóm 9h", "Họp nhóm 9h vào ngày 15 tháng 3"]
+        {
+            assert_eq!(p(s), Some(("Họp nhóm".into(), day, Some(540))), "{s}");
+        }
+        assert_eq!(p("Mua 1/2 ký thịt"), Some(("Mua 1/2 ký thịt".into(), t, None)));
+        assert_eq!(p("1/2 ly sữa"), Some(("1/2 ly sữa".into(), t, None)));
+        assert_eq!(p("Kế hoạch 3/2027"), Some(("Kế hoạch 3/2027".into(), t, None)), "no day is named");
+        assert_eq!(p("15/3/2027"), None);
+        let go = |s: &str| find_place(&say(&["en", "vi"]), &vi, s, t);
+        assert_eq!(go("15/3"), Some(When::Day(day)));
+        assert_eq!(go("ngày 15/3/2027"), Some(When::Day(day)));
+        assert_eq!(go("ngày mai"), Some(When::Day(t.add(1))));
+        assert_eq!(go("3/2027"), Some(When::Month(2027, 3)));
+        assert_eq!(go(" Tháng 3 năm 2027 "), Some(When::Month(2027, 3)));
+        assert_eq!(go("tháng 3"), Some(When::AnyMonth(3)));
+        assert_eq!((go("2027"), go("năm 2027")), (Some(When::Year(2027)), Some(When::Year(2027))));
+        for s in ["", "ngày", "năm", "Họp 15/3", "9h", "3"] {
+            assert_eq!(go(s), None, "{s}");
+        }
     }
     #[test]
     fn a_page_of_another_day() {

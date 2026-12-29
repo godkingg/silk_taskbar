@@ -441,6 +441,8 @@ pub struct State {
     pub month: bool,
     /// Its months are shown instead of its days.
     pub months: bool,
+    /// Where the settings are while they are moved or resized.
+    pub sheet: Option<smooth_core::Rect>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -543,6 +545,7 @@ impl State {
             day: Date::of(now),
             month: false,
             months: false,
+            sheet: None,
             drafts: Default::default(),
             field: None,
             results: vec![],

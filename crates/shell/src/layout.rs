@@ -1,7 +1,7 @@
 //! Where the islands of one screen go.
 use crate::state::State;
 use crate::ui::Ctx;
-use crate::views::bar;
+use crate::views::{bar, settings};
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::layout::{fit_apps, grow, pushes_out, row, Item, Placed};
@@ -137,6 +137,24 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
 }
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
+}
+
+/// Where the settings may be.
+pub fn room(ctx: Ctx) -> Rect {
+    rect(MARGIN, MARGIN, ctx.w - 2.0 * MARGIN, ctx.h - 2.0 * MARGIN)
+}
+/// The least they need, or less on a small screen.
+pub fn settings_min(ctx: Ctx) -> (f32, f32) {
+    (settings::MIN.0.min(ctx.w - 24.0), settings::MIN.1.min(ctx.h - 90.0))
+}
+/// The settings: in the middle, or where the user has put them, as far as this screen allows.
+pub fn settings(st: &State, ctx: Ctx) -> Rect {
+    let Some(r) = st.sheet.or(st.cfg.general.settings_at.map(|[x, y, w, h]| rect(x, y, w, h))) else {
+        return middle(ctx, (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)));
+    };
+    let (room, min) = (room(ctx), settings_min(ctx));
+    let r = rect(r.x, r.y, r.w.min(room.w).max(min.0), r.h.min(room.h).max(min.1));
+    smooth_core::layout::pulled(r, (0, 0), (0.0, 0.0), min, room)
 }
 
 #[cfg(test)]

@@ -6,11 +6,13 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::when::When;
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -579,6 +581,21 @@ impl App {
         self.dirty |= topic::AGENDA;
     }
 
+    /// The calendar at a day, a month, or the months of a year.
+    fn turn_to(&mut self, to: When) {
+        let (now, today) = (self.st.day, self.st.today());
+        let first = |y, m| if (y, m) == (today.y, today.m) { today } else { Date::new(y, m, 1) };
+        self.st.day = match to {
+            When::Day(d) => d,
+            When::Month(y, m) => first(y, m),
+            When::AnyMonth(m) => first(now.y, m),
+            When::Year(y) => now.add_months((y - now.y) * 12),
+        };
+        self.st.month |= !matches!(to, When::Day(_));
+        self.st.months = matches!(to, When::Year(_));
+        self.dirty |= topic::VIEW;
+    }
+
     /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
         let text = self.st.draft(f).trim().to_string();
@@ -590,6 +607,11 @@ impl App {
             Field::Search | Field::Filter | Field::Clips => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
+                // Nothing but a date turns the page.
+                if let Some(to) = quickadd::place(&text, today).filter(|_| f == Field::Agenda) {
+                    self.turn_to(to);
+                    return clear(self);
+                }
                 // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
                 let Some(e) = quickadd::parse(&text, today, page) else { return };
@@ -602,9 +624,9 @@ impl App {
                     (_, m) => {
                         self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
                         self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
+                        // Show where it went.
+                        self.st.day = day;
+                        self.st.months = false;
                     }
                 }
                 clear(self);

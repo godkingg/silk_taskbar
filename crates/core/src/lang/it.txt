@@ -97,6 +97,7 @@ Nothing planned = Nulla in programma
 All day = Tutto il giorno
 Add to today: lunch 13:00 = Aggiungi a oggi: pranzo 13:00
 Add to this day: lunch 13:00 = Aggiungi a questo giorno: pranzo 13:00
+Go to 3/2027, or add: lunch 13:00 = Vai a 3/2027 o aggiungi: pranzo 13:00
 Silk Taskbar is still running = Silk Taskbar è ancora in esecuzione
 A shell for Windows 11 = Una shell per Windows 11
 Remove Silk Taskbar from this computer? = Rimuovere Silk Taskbar da questo computer?

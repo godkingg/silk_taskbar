@@ -100,6 +100,7 @@ Nothing planned = Plan yok
 All day = Tüm gün
 Add to today: lunch 13:00 = Bugüne ekle: öğle yemeği 13:00
 Add to this day: lunch 13:00 = Seçili güne ekle: öğle yemeği 13:00
+Go to 3/2027, or add: lunch 13:00 = 3/2027'ye git veya ekle: öğle yemeği 13:00
 Silk Taskbar is still running = Silk Taskbar hâlâ çalışıyor
 A shell for Windows 11 = Windows 11 için masaüstü kabuğu
 Remove Silk Taskbar from this computer? = Silk Taskbar bu bilgisayardan kaldırılsın mı?

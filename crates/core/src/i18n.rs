@@ -301,8 +301,11 @@ pub fn known(en: &str) -> bool {
 
 /// What to understand: English, the language in use, and those the user has a keyboard for.
 pub fn words() -> Vec<&'static Words> {
+    used().map(Locale::words).collect()
+}
+fn used() -> impl Iterator<Item = &'static Locale> {
     let (now, typed) = (LANGUAGE.load(Ordering::Relaxed), TYPED.load(Ordering::Relaxed));
-    LOCALES.iter().enumerate().filter(|(i, _)| *i == SOURCE || *i == now || typed >> i & 1 == 1).map(|(_, l)| l.words()).collect()
+    LOCALES.iter().enumerate().filter(move |(i, _)| *i == SOURCE || *i == now || typed >> i & 1 == 1).map(|(_, l)| l)
 }
 /// `1 file`, `2 files`: the forms of the language are under `one|many` in its file, English is used without them.
 pub fn plural(n: u64, one: &str, many: &str) -> String {
@@ -331,6 +334,16 @@ pub fn weekday_short(w: usize) -> &'static str {
 }
 pub fn month(m: u8) -> &'static str {
     name(|c| &c.months_nominative, (m.max(1) as usize - 1) % 12)
+}
+/// The names of the months in small letters with their numbers, in the languages of `words`.
+pub fn month_names() -> Vec<(String, u8)> {
+    let heads = used().map(Locale::head).flat_map(|h| [&h.months, &h.months_nominative]);
+    heads.flat_map(|l| l.iter().zip(1..).map(|(n, m)| (n.to_lowercase(), m))).collect()
+}
+/// Whether the month is written before the day.
+pub fn month_first() -> bool {
+    let date = current().head().long_date;
+    date.find("{month}") < date.find("{day}")
 }
 /// `December 2026`.
 pub fn month_year(d: crate::date::Date) -> String {

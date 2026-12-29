@@ -100,6 +100,7 @@ Nothing planned = 予定はありません
 All day = 終日
 Add to today: lunch 13:00 = 今日に追加: 昼食 13:00
 Add to this day: lunch 13:00 = この日に追加: 昼食 13:00
+Go to 3/2027, or add: lunch 13:00 = 2027/3 へ移動、または追加: 昼食 13:00
 Silk Taskbar is still running = Silk Taskbarはまだ動いています
 A shell for Windows 11 = Windows 11用のシェル
 Remove Silk Taskbar from this computer? = このパソコンからSilk Taskbarを削除しますか？

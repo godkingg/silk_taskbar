@@ -13,7 +13,11 @@ use std::rc::Rc;
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
-const NAV: f32 = 216.0;
+/// Smaller than this the pages have no room left.
+pub const MIN: (f32, f32) = (680.0, 545.0);
+pub const NAV: f32 = 216.0;
+/// The strip along the top that moves the settings.
+pub const HEAD: f32 = 62.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 

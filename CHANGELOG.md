@@ -13,6 +13,9 @@ those who use Silk Taskbar: what they will notice, in plain words.
 - The right end of the bar: choose whether it takes a click or only the pointer, and whether it shows the desktop, goes to the
   previous window, or opens Start or Quick settings. Settings → Bar.
 - Click the name of the month in the calendar to choose any month, and jump 5 or 10 years at a time. The wheel turns the pages.
+- Type a date where you add to the calendar to go there: `15/3/2027`, `3/2027`, `tháng 3` or `2027`. With something else next to
+  it, as in `dentist 15/3 9:00`, it is added on that day.
+- The settings can be moved by their top or by the list of pages, and resized by their edges. They come back where you left them.
 - Alt+Tab can leave the choice to the keys alone: Settings → Shortcuts → Choose by pointing.
 - Right-click a screenshot in the pill to see no more of them there.
 

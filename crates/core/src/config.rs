@@ -178,6 +178,9 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Where the settings were left on the screen: x, y, width and height. In the middle until they are moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings_at: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -354,6 +357,7 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: true,
+            settings_at: None,
         }
     }
 }
@@ -505,6 +509,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        self.general.settings_at = self.general.settings_at.filter(|r| r.iter().all(|v| v.is_finite()));
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }

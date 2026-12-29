@@ -99,6 +99,7 @@ Nothing planned = 예정된 일정 없음
 All day = 종일
 Add to today: lunch 13:00 = 오늘 일정 추가: 점심 13:00
 Add to this day: lunch 13:00 = 이날 일정 추가: 점심 13:00
+Go to 3/2027, or add: lunch 13:00 = 2027/3로 이동 또는 추가: 점심 13:00
 Silk Taskbar is still running = Silk Taskbar가 계속 실행 중입니다
 A shell for Windows 11 = Windows 11용 셸
 Remove Silk Taskbar from this computer? = 이 컴퓨터에서 Silk Taskbar를 제거할까요?

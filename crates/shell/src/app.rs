@@ -2075,7 +2075,7 @@ impl App {
         for (i, t) in self.st.tray.iter().enumerate() {
             let b = t.image.as_ref().map(|p| {
                 let mut bgra = p.bgra.clone();
-                smooth_core::color::ink_for(&mut bgra, self.st.pal.dark);
+                smooth_core::color::ink_for(&mut bgra, p.w as usize, self.st.pal.dark);
                 Bitmap::new(p.w, p.h, bgra)
             });
             icons.insert(format!("tray:{i}"), b);

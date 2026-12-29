@@ -77,7 +77,7 @@ pub enum Call {
 
 thread_local! {
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
-    static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
+    static SHAPE: Cell<Shape> = const { Cell::new(Shape::Arrow) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
@@ -112,11 +112,42 @@ pub fn next() -> Option<Ev> {
     }
     e
 }
-/// The pointer over text: a text cursor.
-pub fn text_cursor(on: bool) {
-    if TEXT_CURSOR.replace(on) != on {
+/// What the pointer looks like over our glass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Arrow,
+    Text,
+    /// Over the edges of a window: the sides, top and bottom, and the corners.
+    Across,
+    Along,
+    Falling,
+    Rising,
+}
+impl Shape {
+    fn name(self) -> PCWSTR {
+        match self {
+            Shape::Arrow => IDC_ARROW,
+            Shape::Text => IDC_IBEAM,
+            Shape::Across => IDC_SIZEWE,
+            Shape::Along => IDC_SIZENS,
+            Shape::Falling => IDC_SIZENWSE,
+            Shape::Rising => IDC_SIZENESW,
+        }
+    }
+    pub fn of(edges: smooth_core::layout::Edges) -> Shape {
+        match edges {
+            (0, 0) => Shape::Arrow,
+            (_, 0) => Shape::Across,
+            (0, _) => Shape::Along,
+            (x, y) if x == y => Shape::Falling,
+            _ => Shape::Rising,
+        }
+    }
+}
+pub fn cursor(shape: Shape) {
+    if SHAPE.replace(shape) != shape {
         unsafe {
-            if let Ok(c) = LoadCursorW(None, if on { IDC_IBEAM } else { IDC_ARROW }) {
+            if let Ok(c) = LoadCursorW(None, shape.name()) {
                 SetCursor(Some(c));
             }
         }
@@ -180,7 +211,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Wheel(me, (w.0 >> 16) as i16 as i32, x, y));
             }
             WM_SETCURSOR => {
-                if let Ok(c) = LoadCursorW(None, if TEXT_CURSOR.get() { IDC_IBEAM } else { IDC_ARROW }) {
+                if let Ok(c) = LoadCursorW(None, SHAPE.get().name()) {
                     SetCursor(Some(c));
                 }
                 return LRESULT(1);

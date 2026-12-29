@@ -100,6 +100,7 @@ Nothing planned = 暂无日程
 All day = 全天
 Add to today: lunch 13:00 = 添加今日日程，例如 午餐 13:00
 Add to this day: lunch 13:00 = 添加当天日程，例如 午餐 13:00
+Go to 3/2027, or add: lunch 13:00 = 输入 2027/3 跳转，或添加 午餐 13:00
 Silk Taskbar is still running = Silk Taskbar 仍在运行
 A shell for Windows 11 = 适用于 Windows 11 的桌面外壳
 Remove Silk Taskbar from this computer? = 要从这台电脑卸载 Silk Taskbar 吗？

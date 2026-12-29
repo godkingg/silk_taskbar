@@ -445,7 +445,13 @@ fn calendar(ui: &mut Ui, mut a: Rect, h: Home) {
         }
     }
     a.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    let hint = if st.month {
+        tr("Go to 3/2027, or add: lunch 13:00")
+    } else if st.day == today {
+        tr("Add to today: lunch 13:00")
+    } else {
+        tr("Add to this day: lunch 13:00")
+    };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
